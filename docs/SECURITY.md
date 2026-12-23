@@ -1,5 +1,9 @@
 # Security design
 
+## Reporting a vulnerability
+
+Please report it privately with [Report a vulnerability](https://github.com/01Vladimir10/latch/security/advisories/new), not in a public issue. Never include real setup keys, vault files or recovery codes.
+
 ## What it protects against
 
 | Threat | Protection |

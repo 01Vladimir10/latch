@@ -8,7 +8,7 @@ Two-factor codes on your Windows desktop, in an encrypted vault on your computer
 
 ## Install
 
-Open `LatchSetup.exe` and click **Install**. It is a single file, needs no administrator password, and adds Latch to the Start menu. To update, open a newer `LatchSetup.exe`. To remove Latch, use Windows Settings → Apps; your encrypted vault is kept.
+There is no download yet: [build it](#development) first. Then open `LatchSetup.exe` and click **Install**. It is a single file, needs no administrator password, and adds Latch to the Start menu. To update, open a newer `LatchSetup.exe`. To remove Latch, use Windows Settings → Apps; your encrypted vault is kept.
 
 Setup is not signed with a code-signing certificate, so Windows may warn about it if it was downloaded.
 
@@ -69,3 +69,7 @@ Needs [Go](https://go.dev/dl), [Node.js](https://nodejs.org) and [pnpm](https://
 | `site` | Home page and privacy policy, which Google requires for sign-in |
 
 Sync needs an OAuth client of type *Desktop app* from the [Google Cloud console](https://console.cloud.google.com/auth/clients), in a project with the Google Drive API enabled. Save its JSON as `google-client.json` in this folder, which Git ignores, and the build script puts it into the app. Without it, Latch builds without sync.
+
+## License
+
+[MIT](LICENSE). The software Latch builds on is listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
