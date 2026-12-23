@@ -11,6 +11,8 @@ export function ChangePassword(arg1:string,arg2:string):Promise<void>;
 
 export function ChooseBackup():Promise<string>;
 
+export function ConnectGoogle():Promise<main.Connection>;
+
 export function CopyCode(arg1:string):Promise<number>;
 
 export function CreateVault(arg1:string):Promise<void>;
@@ -18,6 +20,8 @@ export function CreateVault(arg1:string):Promise<void>;
 export function DeleteAccount(arg1:string):Promise<void>;
 
 export function DiscardScanned():Promise<void>;
+
+export function DisconnectGoogle():Promise<void>;
 
 export function ExportBackup(arg1:string):Promise<string>;
 
@@ -35,15 +39,21 @@ export function GetSettings():Promise<vault.Settings>;
 
 export function GetState():Promise<main.State>;
 
+export function GetSync():Promise<main.SyncStatus>;
+
 export function HideWindow():Promise<void>;
 
 export function ImportBackup(arg1:string):Promise<vault.ImportResult>;
+
+export function JoinSync(arg1:string):Promise<void>;
 
 export function Lock():Promise<void>;
 
 export function NextCode(arg1:string):Promise<main.Code>;
 
 export function PasswordStrength(arg1:string):Promise<main.Strength>;
+
+export function RecoveryCode(arg1:string):Promise<Array<string>>;
 
 export function RestoreAccount(arg1:string):Promise<void>;
 
@@ -53,7 +63,7 @@ export function RevealCode(arg1:string):Promise<main.Code>;
 
 export function RevealSecret(arg1:string,arg2:string):Promise<main.Secret>;
 
-export function SaveDetails(arg1:string,arg2:vault.Details):Promise<void>;
+export function SaveDetails(arg1:string,arg2:vault.Details,arg3:vault.Details):Promise<void>;
 
 export function ScanFrame(arg1:string):Promise<main.ScanResult>;
 
@@ -70,6 +80,12 @@ export function SetFavorite(arg1:string,arg2:boolean):Promise<void>;
 export function SetPrefs(arg1:main.Prefs):Promise<void>;
 
 export function SetSettings(arg1:vault.Settings):Promise<void>;
+
+export function StartSync(arg1:string):Promise<Array<string>>;
+
+export function StopSync():Promise<void>;
+
+export function SyncNow():Promise<main.SyncStatus>;
 
 export function TrashAccount(arg1:string):Promise<void>;
 

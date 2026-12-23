@@ -1318,6 +1318,9 @@ kbd {
   font-size: 13px;
   color: var(--text-3);
 }
+.setting-text p.field-error {
+  color: var(--red);
+}
 .settings-foot {
   padding-top: 14px;
   border-top: 1px solid var(--line);
@@ -1331,6 +1334,81 @@ kbd {
 }
 .settings-form h3 {
   font-size: 16px;
+}
+.settings-form h3:focus {
+  outline: 0;
+}
+.settings-page > .callout {
+  margin: 12px 0;
+}
+.settings-note {
+  padding: 0 0 13px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.points,
+.devices {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.points li,
+.devices li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.points svg,
+.devices svg {
+  flex: none;
+  color: var(--text-3);
+}
+.devices {
+  gap: 4px;
+  margin-top: 6px;
+  font-weight: 400;
+}
+.words {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: repeat(8, auto);
+  grid-auto-flow: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.words li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  background: var(--bg-field);
+  font-weight: 500;
+}
+.words span {
+  width: 17px;
+  flex: none;
+  text-align: right;
+  font-size: 12px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-3);
+}
+.words-input {
+  height: 104px;
+  padding: 8px 10px;
+  line-height: 1.5;
+  resize: none;
+}
+.check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
 }
 
 .menu {

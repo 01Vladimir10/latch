@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
   Runs all checks. Add -E2E to also drive the real app (opens a window for
-  about a minute and overwrites the clipboard), or -Desktop to test the global
+  about two minutes and overwrites the clipboard), or -Desktop to test the global
   shortcut and tray menu with real key presses and clicks (keep your hands off
   the mouse and keyboard for half a minute).
 #>
@@ -22,6 +22,9 @@ Invoke-Check 'typecheck' { pnpm --dir frontend run typecheck }
 Invoke-Check 'known vulnerabilities (Go)' { go run golang.org/x/vuln/cmd/govulncheck@latest ./... }
 Invoke-Check 'known vulnerabilities (npm)' { pnpm --dir frontend audit }
 if ($E2E -or $Desktop) { & (Join-Path $PSScriptRoot 'build.ps1') -TestHooks }
-if ($E2E) { Invoke-Check 'end-to-end' { node e2e/run.mjs } }
+if ($E2E) {
+    Invoke-Check 'end-to-end' { node e2e/run.mjs }
+    Invoke-Check 'end-to-end: sync' { node e2e/sync.mjs }
+}
 if ($Desktop) { Invoke-Check 'desktop' { node e2e/desktop.mjs } }
 Write-Host "`nAll checks passed."

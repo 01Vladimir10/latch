@@ -56,6 +56,16 @@ type SyncState struct {
 	Name       string               `json:"name"`
 	Clock      int64                `json:"clock"` // latest stamp issued or seen
 	Tombstones map[string]Tombstone `json:"tombstones,omitempty"`
+
+	// The sign-in to the storage. It belongs to this device and is never
+	// part of a sync file or a backup.
+	Account *SyncAccount `json:"account,omitempty"`
+}
+
+// SyncAccount is the account whose storage holds the sync files.
+type SyncAccount struct {
+	Email string `json:"email"`
+	Token string `json:"token"`
 }
 
 func (s *SyncState) clone() *SyncState {
@@ -317,9 +327,10 @@ func newID() string { return hex.EncodeToString(randomBytes(16)) }
 
 // SyncInfo describes this device's part in sync.
 type SyncInfo struct {
-	On     bool   `json:"on"`
-	Device string `json:"device"`
-	Name   string `json:"name"`
+	On      bool
+	Device  string
+	Name    string
+	Account SyncAccount // empty while signed out
 }
 
 // SyncInfo reports whether sync is on.
@@ -328,6 +339,9 @@ func (v *Vault) SyncInfo() (SyncInfo, error) {
 	err := v.Read(func(d *Data) {
 		if d.Sync != nil {
 			info = SyncInfo{On: true, Device: d.Sync.Device, Name: d.Sync.Name}
+			if d.Sync.Account != nil {
+				info.Account = *d.Sync.Account
+			}
 		}
 	})
 	return info, err
@@ -356,6 +370,21 @@ func (v *Vault) SyncKey(password string) ([]byte, error) {
 		return nil, ErrSyncOff
 	}
 	return bytes.Clone(v.data.Sync.Key), nil
+}
+
+// SetSyncAccount remembers the sign-in to the storage; an empty token forgets
+// it.
+func (v *Vault) SetSyncAccount(a SyncAccount) error {
+	return v.update(func(d *Data) error {
+		if d.Sync == nil {
+			return ErrSyncOff
+		}
+		d.Sync.Account = nil
+		if a.Token != "" {
+			d.Sync.Account = &a
+		}
+		return nil
+	})
 }
 
 // StopSync turns sync off on this device and keeps its accounts.

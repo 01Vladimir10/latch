@@ -8,6 +8,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -554,4 +555,68 @@ func FuzzMerge(f *testing.F) {
 			t.Fatalf("not stable: %d %v\n%s\n%s", n, err, once, v.content())
 		}
 	})
+}
+
+// An editor that was opened before changes arrived must not undo them.
+func TestEditKeepsWhatArrivedMeanwhile(t *testing.T) {
+	v := newVault(t)
+	ids := add(t, v, item("GitHub", "0123456789abcdefghij"))
+	base := Details{Issuer: "GitHub", Account: "me", Tags: []string{"a"}, Notes: "old"}
+	must(t, v.SetDetails(ids[0], base))
+	must(t, v.SetDetails(ids[0], Details{Issuer: "GitHub Inc", Account: "me", Icon: "x", Tags: []string{"a", "b"}, Notes: "old"}))
+	next := base
+	next.Notes = "new"
+	must(t, v.EditDetails(ids[0], base, next))
+	_ = v.Read(func(d *Data) {
+		e := d.find(ids[0])
+		got := Details{Issuer: e.Issuer, Account: e.Account, Icon: e.Icon, Tags: e.Tags, Notes: e.Notes}
+		if want := (Details{Issuer: "GitHub Inc", Account: "me", Icon: "x", Tags: []string{"a", "b"}, Notes: "new"}); !reflect.DeepEqual(got, want) {
+			t.Errorf("got %+v", got)
+		}
+	})
+	if v.EditDetails(ids[0], Details{Issuer: "GitHub Inc", Account: "me"}, Details{}) == nil {
+		t.Error("a nameless account was accepted")
+	}
+}
+
+func TestSignInStaysOnThisDevice(t *testing.T) {
+	v := newVault(t)
+	changes := 0
+	v.OnChange = func() { changes++ }
+	if v.SetSyncAccount(SyncAccount{"me@example.com", "refresh-token"}) != ErrSyncOff {
+		t.Error("accepted while sync is off")
+	}
+	must(t, v.StartSync("PC"))
+	must(t, v.SetSyncAccount(SyncAccount{"me@example.com", "refresh-token"}))
+	if changes != 2 {
+		t.Errorf("%d changes reported", changes)
+	}
+	name, file, err := v.SyncFile(nil)
+	must(t, err)
+	if !IsAnySyncFile(name) || IsAnySyncFile("notes.txt") || IsAnySyncFile("a-b.latchsync") {
+		t.Error("sync file names")
+	}
+	key, err := v.SyncKey(pw)
+	must(t, err)
+	box, err := decrypt(deriveSync(key, "file", keyLen), file[:syncHeader], file[syncHeader:])
+	must(t, err)
+	if bytes.Contains(box, []byte("refresh-token")) || bytes.Contains(box, []byte("me@example.com")) {
+		t.Error("the sign-in is in the sync file")
+	}
+	backup, err := v.Export(pw)
+	must(t, err)
+	_, _, data, err := open(backup, pw)
+	must(t, err)
+	if data.Sync != nil {
+		t.Error("the sign-in is in the backup")
+	}
+	v.Lock()
+	must(t, v.Unlock(pw))
+	if i, _ := v.SyncInfo(); i.Account != (SyncAccount{"me@example.com", "refresh-token"}) {
+		t.Errorf("not remembered: %+v", i)
+	}
+	must(t, v.SetSyncAccount(SyncAccount{}))
+	if i, _ := v.SyncInfo(); !i.On || i.Account.Token != "" {
+		t.Errorf("not forgotten: %+v", i)
+	}
 }

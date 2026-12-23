@@ -63,6 +63,12 @@ func IsSyncFile(name, prefix string) bool {
 	return ok && ok2 && entryID.MatchString(device)
 }
 
+// IsAnySyncFile reports whether name has the form of a sync file of any key.
+func IsAnySyncFile(name string) bool {
+	prefix, _, ok := strings.Cut(name, "-")
+	return ok && len(prefix) == 16 && IsSyncFile(name, prefix+"-")
+}
+
 func sealSnapshot(key []byte, device string, s *snapshot) ([]byte, error) {
 	id, err := hex.DecodeString(device)
 	if err != nil || len(id) != 16 {

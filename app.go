@@ -15,6 +15,7 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
+	"latch/internal/gdrive"
 	"latch/internal/otp"
 	"latch/internal/platform"
 	"latch/internal/qr"
@@ -23,7 +24,7 @@ import (
 
 const (
 	appName     = "Latch"
-	appVersion  = "1.0.1"
+	appVersion  = "1.1.0"
 	windowClass = "LatchWindow"
 
 	minPasswordScore = 3 // zxcvbn: "safely unguessable"
@@ -54,6 +55,7 @@ type App struct {
 	clip       clipState
 
 	unlockMu sync.Mutex // serialises password checks
+	sync     *cloudSync
 
 	readyOnce sync.Once
 	ready     chan struct{} // closed once the browser is locked down
@@ -80,12 +82,19 @@ func formatError(err error) any {
 		code = "corrupt"
 	case errors.Is(err, vault.ErrLocked):
 		code = "locked"
+	case errors.Is(err, gdrive.ErrCancelled):
+		code = "cancelled"
 	}
+	return code + "|" + sentence(err)
+}
+
+// sentence is an error message as the UI shows it.
+func sentence(err error) string {
 	msg := err.Error()
 	if msg != "" {
 		msg = strings.ToUpper(msg[:1]) + msg[1:]
 	}
-	return code + "|" + msg
+	return msg
 }
 
 func newApp(dataDir string) *App {
@@ -96,6 +105,7 @@ func newApp(dataDir string) *App {
 		ready:     make(chan struct{}),
 	}
 	a.prefs = loadPrefs(a.prefsPath)
+	a.sync = newCloudSync(a.vault, newGoogle(), func(event string) { runtime.EventsEmit(a.ctx, event) })
 	return a
 }
 
@@ -140,6 +150,7 @@ func (a *App) domReady(ctx context.Context) {
 func (a *App) shutdown(context.Context) {
 	a.clearClipboardNow()
 	a.discardPending()
+	a.sync.end()
 	a.vault.Lock()
 	if a.shell != nil {
 		a.shell.Close()
@@ -177,6 +188,7 @@ func (a *App) show(summoned bool) {
 	runtime.WindowShow(a.ctx)
 	platform.Activate(platform.FindWindow(windowClass))
 	runtime.EventsEmit(a.ctx, "app:shown", summoned)
+	a.sync.freshen()
 }
 
 func (a *App) toggle() {
@@ -309,6 +321,7 @@ func (a *App) CreateVault(password string) error {
 	if err := a.vault.Create(password); err != nil {
 		return err
 	}
+	a.sync.begin()
 	a.applyCapturePolicy()
 	return nil
 }
@@ -320,6 +333,7 @@ func (a *App) Unlock(password string) error {
 		if err := a.vault.Unlock(password); err != nil {
 			return err
 		}
+		a.sync.begin()
 		a.applyCapturePolicy()
 		return nil
 	})
@@ -353,6 +367,7 @@ func (a *App) guard(check func() error) error {
 // Lock closes the vault and wipes everything derived from it.
 func (a *App) Lock() {
 	a.discardPending()
+	a.sync.end()
 	a.vault.Lock()
 	runtime.EventsEmit(a.ctx, "vault:locked")
 }
@@ -540,8 +555,11 @@ func (a *App) GetNotes(id string) (string, error) {
 	return notes, err
 }
 
-// SaveDetails updates the editable fields of an account.
-func (a *App) SaveDetails(id string, d vault.Details) error { return a.vault.SetDetails(id, d) }
+// SaveDetails updates the editable fields of an account that differ from base,
+// which is what the editor last loaded or saved.
+func (a *App) SaveDetails(id string, base, next vault.Details) error {
+	return a.vault.EditDetails(id, base, next)
+}
 
 // SetFavorite pins or unpins an account.
 func (a *App) SetFavorite(id string, favorite bool) error { return a.vault.SetFavorite(id, favorite) }

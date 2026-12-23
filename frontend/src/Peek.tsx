@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { EventsOn } from '../wailsjs/runtime/runtime';
 import { type Account, api, type Code, type Details, errorText } from './api';
 import { PasswordInput } from './Gate';
 import { AccountIcon, Button, Countdown, IconButton, Modal, Tag } from './ui';
@@ -31,6 +32,24 @@ const emojis = EMOJI.reduce<string[]>((out, ch) => {
 
 /** Saves that are still on their way to disk. */
 export const pendingSaves = new Set<Promise<unknown>>();
+
+/**
+ * What the panel should show after `base` became `theirs` on another device:
+ * their version of every field that is not being edited here.
+ */
+function rebase(draft: Details, base: Details, theirs: Details): Details {
+  const text = (k: 'issuer' | 'account' | 'icon' | 'notes') =>
+    // Saving trims names. That is not a change to react to while typing.
+    draft[k] !== base[k] || theirs[k].trim() === base[k].trim() ? draft[k] : theirs[k];
+  const same = (a: string[], b: string[]) => JSON.stringify(a) === JSON.stringify(b);
+  return {
+    issuer: text('issuer'),
+    account: text('account'),
+    icon: text('icon'),
+    notes: text('notes'),
+    tags: same(draft.tags, base.tags) ? theirs.tags : draft.tags,
+  };
+}
 
 /** Notion-style side panel. Edits save themselves shortly after typing stops. */
 export function Peek({
@@ -54,7 +73,7 @@ export function Peek({
   onCopy: () => void;
   onReveal: () => void;
   onNext: () => void;
-  onSave: (d: Details) => Promise<boolean>;
+  onSave: (base: Details, next: Details) => Promise<boolean>;
   onFavorite: () => void;
   onTrash: () => void;
 }) {
@@ -83,6 +102,22 @@ export function Peek({
     latest.current = { draft, save: onSave };
   });
 
+  useEffect(() => {
+    const refresh = async (): Promise<void> => {
+      await Promise.allSettled(pendingSaves);
+      const base = saved.current;
+      if (!base) return; // still loading
+      const [o, notes] = await Promise.all([api.GetOverview(), api.GetNotes(account.id)]);
+      if (pendingSaves.size || saved.current !== base) return refresh(); // saved meanwhile
+      const a = o.accounts.find((x) => x.id === account.id);
+      if (!a) return;
+      const theirs = { issuer: a.issuer, account: a.account, icon: a.icon, tags: a.tags, notes };
+      saved.current = JSON.stringify(theirs);
+      setDraft((d) => d && rebase(d, JSON.parse(base), theirs));
+    };
+    return EventsOn('vault:changed', () => void refresh().catch(() => {}));
+  }, [account.id]);
+
   const save = async (d: Details) => {
     if (JSON.stringify(d) === saved.current) return;
     if (!d.issuer.trim() && !d.account.trim()) {
@@ -91,7 +126,7 @@ export function Peek({
     }
     const before = saved.current;
     saved.current = JSON.stringify(d);
-    const job = latest.current.save(d);
+    const job = latest.current.save(JSON.parse(before), d);
     pendingSaves.add(job);
     if (!(await job)) saved.current = before;
     pendingSaves.delete(job);

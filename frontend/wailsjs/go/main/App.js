@@ -18,6 +18,10 @@ export function ChooseBackup() {
   return window['go']['main']['App']['ChooseBackup']();
 }
 
+export function ConnectGoogle() {
+  return window['go']['main']['App']['ConnectGoogle']();
+}
+
 export function CopyCode(arg1) {
   return window['go']['main']['App']['CopyCode'](arg1);
 }
@@ -32,6 +36,10 @@ export function DeleteAccount(arg1) {
 
 export function DiscardScanned() {
   return window['go']['main']['App']['DiscardScanned']();
+}
+
+export function DisconnectGoogle() {
+  return window['go']['main']['App']['DisconnectGoogle']();
 }
 
 export function ExportBackup(arg1) {
@@ -66,12 +74,20 @@ export function GetState() {
   return window['go']['main']['App']['GetState']();
 }
 
+export function GetSync() {
+  return window['go']['main']['App']['GetSync']();
+}
+
 export function HideWindow() {
   return window['go']['main']['App']['HideWindow']();
 }
 
 export function ImportBackup(arg1) {
   return window['go']['main']['App']['ImportBackup'](arg1);
+}
+
+export function JoinSync(arg1) {
+  return window['go']['main']['App']['JoinSync'](arg1);
 }
 
 export function Lock() {
@@ -84,6 +100,10 @@ export function NextCode(arg1) {
 
 export function PasswordStrength(arg1) {
   return window['go']['main']['App']['PasswordStrength'](arg1);
+}
+
+export function RecoveryCode(arg1) {
+  return window['go']['main']['App']['RecoveryCode'](arg1);
 }
 
 export function RestoreAccount(arg1) {
@@ -102,8 +122,8 @@ export function RevealSecret(arg1, arg2) {
   return window['go']['main']['App']['RevealSecret'](arg1, arg2);
 }
 
-export function SaveDetails(arg1, arg2) {
-  return window['go']['main']['App']['SaveDetails'](arg1, arg2);
+export function SaveDetails(arg1, arg2, arg3) {
+  return window['go']['main']['App']['SaveDetails'](arg1, arg2, arg3);
 }
 
 export function ScanFrame(arg1) {
@@ -136,6 +156,18 @@ export function SetPrefs(arg1) {
 
 export function SetSettings(arg1) {
   return window['go']['main']['App']['SetSettings'](arg1);
+}
+
+export function StartSync(arg1) {
+  return window['go']['main']['App']['StartSync'](arg1);
+}
+
+export function StopSync() {
+  return window['go']['main']['App']['StopSync']();
+}
+
+export function SyncNow() {
+  return window['go']['main']['App']['SyncNow']();
 }
 
 export function TrashAccount(arg1) {

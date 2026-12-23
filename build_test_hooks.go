@@ -4,10 +4,15 @@ package main
 
 import (
 	"context"
+	"net/http"
 	"os"
 	"path/filepath"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
+
+	"latch/internal/gdrive"
+	"latch/internal/gdrive/fakegoogle"
+	"latch/internal/platform"
 )
 
 const testBuild = true
@@ -24,4 +29,24 @@ func saveFileDialog(context.Context, runtime.SaveDialogOptions) (string, error) 
 
 func openFileDialog(context.Context, runtime.OpenDialogOptions) (string, error) {
 	return testBackupPath()
+}
+
+// LATCH_TEST_GOOGLE is the address of a fake Google, whose user agrees to
+// everything without a browser.
+func newGoogle() *gdrive.Google {
+	if base := os.Getenv("LATCH_TEST_GOOGLE"); base != "" {
+		return gdrive.NewAt(base, fakegoogle.ClientID, fakegoogle.ClientSecret)
+	}
+	return realGoogle()
+}
+
+func openBrowser(address string) error {
+	if os.Getenv("LATCH_TEST_GOOGLE") == "" {
+		return platform.OpenBrowser(address)
+	}
+	res, err := http.Get(address)
+	if err == nil {
+		res.Body.Close()
+	}
+	return err
 }

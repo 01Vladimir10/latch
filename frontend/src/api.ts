@@ -9,6 +9,8 @@ export type Prefs = main.Prefs;
 export type State = main.State;
 export type Strength = main.Strength;
 export type Details = vault.Details;
+export type SyncStatus = Omit<main.SyncStatus, 'convertValues'>;
+export type Connection = main.Connection;
 
 // The generated scan result is a class with conversion helpers; the UI only
 // ever needs its plain fields.

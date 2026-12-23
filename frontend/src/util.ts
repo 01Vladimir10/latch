@@ -57,6 +57,15 @@ export function ago(unixSeconds: number) {
   return relative.format(Math.round(days / 365), 'year');
 }
 
+/** Like ago, but to the minute. */
+export function agoExact(unixSeconds: number) {
+  const minutes = Math.floor((Date.now() / 1000 - unixSeconds) / 60);
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return relative.format(-minutes, 'minute');
+  if (minutes < 24 * 60) return relative.format(-Math.floor(minutes / 60), 'hour');
+  return ago(unixSeconds);
+}
+
 export function formatDate(unixSeconds: number) {
   return new Date(unixSeconds * 1000).toLocaleDateString('en', { dateStyle: 'medium' });
 }

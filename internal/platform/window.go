@@ -3,6 +3,7 @@ package platform
 import (
 	"errors"
 	"image"
+	"strings"
 	"time"
 	"unsafe"
 
@@ -168,4 +169,20 @@ func IdleTime() time.Duration {
 	}
 	now, _, _ := procGetTickCount.Call()
 	return time.Duration(uint32(now)-info.time) * time.Millisecond
+}
+
+// OpenBrowser shows a web page in the user's default browser.
+func OpenBrowser(address string) error {
+	if !strings.HasPrefix(address, "https://") {
+		return errors.New("not a web address")
+	}
+	verb, err := windows.UTF16PtrFromString("open")
+	if err != nil {
+		return err
+	}
+	target, err := windows.UTF16PtrFromString(address)
+	if err != nil {
+		return err
+	}
+	return windows.ShellExecute(0, verb, target, nil, nil, windows.SW_SHOWNORMAL)
 }

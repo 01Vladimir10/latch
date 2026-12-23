@@ -57,9 +57,7 @@ The content is JSON padded to a multiple of 4 KiB, which hides the number of acc
 
 ## Sync
 
-*In development: the engine exists and is tested, but nothing in the app uses it yet.*
-
-Devices exchange files through storage that is not trusted, such as a cloud drive. There is no server that could decide who is right or limit password guesses, which shapes the design:
+Off unless you turn it on. Devices exchange files through storage that is not trusted: your Google Drive. There is no server that could decide who is right or limit password guesses, which shapes the design:
 
 - **A random key, not the password.** Whoever holds a file could try passwords forever, so sync uses its own random 256-bit key. It is stored inside the encrypted vault, shown only after entering the master password, and written down as 24 words ([BIP-39](https://github.com/bitcoin/bips/blob/master/bip-0039.mediawiki) encoding, including its checksum). **Anyone with the 24 words and access to the storage can read all accounts.**
 - **One file per device.** A device only writes its own file, containing its complete state, and merges those of the others. Devices therefore cannot overwrite each other's changes.
@@ -68,6 +66,15 @@ Devices exchange files through storage that is not trusted, such as a cloud driv
 - **Not synced:** settings, which belong to a device. Backups do not contain the sync key.
 
 What the storage provider can see is the number of devices, a random ID for each, when they save, and the file size in 4 KiB steps. It can withhold updates or serve old files, which delays changes but cannot undo them on a device that already has them. It cannot read, alter or swap files unnoticed.
+
+### Google
+
+- **Signing in** happens in your own browser, with the authorization code flow, PKCE and a random state (RFC 8252). The answer comes back to a port on `127.0.0.1` that is open only while you sign in, and that ignores everything but the expected request.
+- **Permission** is limited to `drive.appdata`: a hidden folder that belongs to Latch. Latch cannot see your other files, and you can delete the folder or withdraw access in your Google account at any time. Devices upload their data again when they next sync.
+- **The refresh token** is stored inside the encrypted vault, never in sync files or backups. Someone who steals it can delete or withhold the encrypted files but not read them. Access tokens exist only in memory.
+- **Turning sync off** forgets the token on that device only. Withdrawing it at Google would sign out all devices.
+- The OAuth client secret ships inside the app. Google does not treat it as confidential for desktop apps, and neither does this design.
+- **Lockout.** If the second factor of your Google account exists only in Latch, losing all devices means losing access to the synced copy too. Keep Google's backup codes on paper.
 
 A lost device keeps the sync key and its copy of the accounts, protected by its own lock. Removing it means starting sync again with a new key.
 
@@ -88,7 +95,7 @@ The file key and the file name prefix are derived from the sync key with HKDF-SH
 - **Browser autofill is off at engine level.** WebView2 otherwise saves typed text to an unencrypted database, ignoring `autocomplete="off"`. The app refuses to start if this cannot be applied, and the end-to-end test checks the disk for leaks.
 - **The page may use the camera and nothing else.** Wails grants all permissions by default.
 - **No debugger access.** WebView2 accepts debugging switches from environment variables, the registry and the host's command line. Release builds block all of them.
-- **No network code and no listening ports.** The WebView2 runtime is a Microsoft component that Windows keeps up to date and may contact Microsoft on its own.
+- **Network.** The app only talks to Google (`accounts.google.com`, `oauth2.googleapis.com`, `www.googleapis.com`), only for sync, and only from the Go process; the UI has no network access. Without sync it makes no connections. The WebView2 runtime is a Microsoft component that Windows keeps up to date and may contact Microsoft on its own.
 - **Repeated wrong passwords** are delayed by up to a minute. This only slows down guessing in the app; Argon2id is what protects a stolen file.
 
 ## Dependencies

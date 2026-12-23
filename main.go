@@ -50,7 +50,7 @@ func main() {
 	dataDir, webData := filepath.Join(config, appName), filepath.Join(cache, appName, "WebView")
 	instance := "app.latch.desktop"
 	if dir := os.Getenv("LATCH_TEST_DIR"); testBuild && dir != "" {
-		dataDir, webData, instance = dir, filepath.Join(dir, "WebView"), instance+".test"
+		dataDir, webData, instance = dir, filepath.Join(dir, "WebView"), instance+".test."+filepath.Base(dir)
 	}
 
 	app := newApp(dataDir)

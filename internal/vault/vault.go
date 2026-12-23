@@ -35,6 +35,10 @@ type Vault struct {
 	kdf  kdfParams
 	now  func() time.Time
 
+	// OnChange, if set before first use, is called after every saved change
+	// except those that arrived by sync. It must not block or use the vault.
+	OnChange func()
+
 	mu     sync.Mutex
 	header []byte // salt, KDF parameters and wrapped key
 	key    []byte // vault key; nil while locked
@@ -276,7 +280,13 @@ func (v *Vault) update(fn func(*Data) error) error {
 		return err
 	}
 	stampChanges(v.data, next, v.now())
-	return v.commit(next)
+	if err := v.commit(next); err != nil {
+		return err
+	}
+	if v.OnChange != nil {
+		v.OnChange()
+	}
+	return nil
 }
 
 // commit saves next and makes it current. Callers hold v.mu.
@@ -381,6 +391,34 @@ func (v *Vault) SetDetails(id string, det Details) error {
 	}
 	return v.updateEntry(id, func(e *Entry) error {
 		e.Issuer, e.Account, e.Icon, e.Tags, e.Notes = det.Issuer, det.Account, det.Icon, det.Tags, det.Notes
+		return nil
+	})
+}
+
+// EditDetails changes only the fields that differ between base, which is what
+// the editor started from, and next. Changes that arrived from another device
+// in the meantime are kept.
+func (v *Vault) EditDetails(id string, base, next Details) error {
+	return v.updateEntry(id, func(e *Entry) error {
+		if next.Issuer == base.Issuer {
+			next.Issuer = e.Issuer
+		}
+		if next.Account == base.Account {
+			next.Account = e.Account
+		}
+		if next.Icon == base.Icon {
+			next.Icon = e.Icon
+		}
+		if slices.Equal(next.Tags, base.Tags) {
+			next.Tags = slices.Clone(e.Tags)
+		}
+		if next.Notes == base.Notes {
+			next.Notes = e.Notes
+		}
+		if err := next.clean(); err != nil {
+			return err
+		}
+		e.Issuer, e.Account, e.Icon, e.Tags, e.Notes = next.Issuer, next.Account, next.Icon, next.Tags, next.Notes
 		return nil
 	})
 }

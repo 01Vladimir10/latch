@@ -1,6 +1,7 @@
 import {
   ArrowUpDown,
   Check,
+  CloudAlert,
   Eye,
   LayoutGrid,
   List,
@@ -20,7 +21,7 @@ import {
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { EventsOn } from '../wailsjs/runtime/runtime';
 import { AddDialog } from './AddDialog';
-import { type Account, api, type Code, errorText, type Prefs, type Settings, type State } from './api';
+import { type Account, api, type Code, errorText, type Prefs, type Settings, type State, type SyncStatus } from './api';
 import { Peek, pendingSaves } from './Peek';
 import { SettingsDialog, type SettingsTab } from './Settings';
 import { AccountIcon, Button, Countdown, IconButton, Logo, MenuButton, Modal, Tag } from './ui';
@@ -52,6 +53,7 @@ export function Workspace({
   const [needsBackup, setNeedsBackup] = useState(false);
   const [lastBackupAt, setLastBackupAt] = useState(0);
   const [settings, setSettings] = useState<Settings>();
+  const [sync, setSync] = useState<SyncStatus>();
   const [codes, setCodes] = useState<Record<string, Code>>({});
   const [page, setPage] = useState<Page>({ kind: 'all' });
   const [query, setQuery] = useState('');
@@ -109,9 +111,18 @@ export function Workspace({
     }
   }, [fail]);
 
+  const refreshSync = useCallback(() => api.GetSync().then(setSync).catch(fail), [fail]);
+
   useEffect(() => {
     reload();
-  }, [reload]);
+    refreshSync();
+    const offChanged = EventsOn('vault:changed', reload); // by another device
+    const offStatus = EventsOn('sync:status', refreshSync);
+    return () => {
+      offChanged();
+      offStatus();
+    };
+  }, [reload, refreshSync]);
 
   // Fetch new codes the moment any of the current ones expires.
   const hidden = !!settings?.hideCodes;
@@ -285,7 +296,7 @@ export function Workspace({
     e.preventDefault();
   });
 
-  if (!accounts || !settings) return null;
+  if (!accounts || !settings || !sync) return null;
 
   const heading =
     page.kind === 'tag'
@@ -433,6 +444,15 @@ export function Workspace({
           </nav>
         )}
         <div className="spacer" />
+        {sync.attention && (
+          <button type="button" className="nudge" onClick={() => setSettingsTab('sync')}>
+            <CloudAlert size={18} aria-hidden />
+            <span>
+              <strong>Sync needs you</strong>
+              {sync.needsSignIn ? 'Sign in to Google again' : 'Open to see what’s wrong'}
+            </span>
+          </button>
+        )}
         {needsBackup && (
           <button type="button" className="nudge" onClick={() => setSettingsTab('backup')}>
             <ShieldAlert size={18} aria-hidden />
@@ -555,7 +575,7 @@ export function Workspace({
           onCopy={() => copy(peeked)}
           onReveal={() => reveal(peeked)}
           onNext={() => next(peeked)}
-          onSave={(d) => change(api.SaveDetails(peeked.id, d))}
+          onSave={(base, d) => change(api.SaveDetails(peeked.id, base, d))}
           onFavorite={() => change(api.SetFavorite(peeked.id, !peeked.favorite))}
           onTrash={() => trash(peeked)}
         />
@@ -580,6 +600,8 @@ export function Workspace({
           state={state}
           settings={settings}
           prefs={prefs}
+          sync={sync}
+          refreshSync={refreshSync}
           lastBackupAt={lastBackupAt}
           needsBackup={needsBackup}
           savePrefs={savePrefs}

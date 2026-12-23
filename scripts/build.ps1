@@ -23,6 +23,18 @@ if (-not (Test-Path $wails) -or -not ((& $wails version) -match [regex]::Escape(
 $name = if ($TestHooks) { 'Latch-test.exe' } else { 'Latch.exe' }
 $options = @('build', '-trimpath', '-nocolour', '-webview2', 'browser', '-o', $name)
 if ($TestHooks) { $options += '-tags', 'latchtest' }
+
+# Sync needs an OAuth client of type "Desktop app" from the Google Cloud
+# console. Google does not consider its secret confidential, but it is kept out
+# of the repository all the same.
+if (Test-Path google-client.json) {
+    $client = (Get-Content google-client.json -Raw | ConvertFrom-Json).installed
+    if (-not $client.client_id -or -not $client.client_secret) { throw 'google-client.json is not a "Desktop app" client' }
+    $options += '-ldflags', "-X main.googleClient=$($client.client_id)|$($client.client_secret)"
+} else {
+    Write-Warning 'google-client.json is missing: this build will not offer sync.'
+}
+
 $exe = Join-Path $PWD "build\bin\$name"
 if (Test-Path $exe) {
     try { Remove-Item $exe } catch { throw "$exe is running. Quit it from the tray icon, then build again." }

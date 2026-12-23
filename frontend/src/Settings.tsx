@@ -1,15 +1,17 @@
-import { Download, Palette, ShieldCheck, Upload, Vault } from 'lucide-react';
+import { Download, Palette, RefreshCw, ShieldCheck, Upload, Vault } from 'lucide-react';
 import { type FormEvent, type ReactNode, useCallback, useEffect, useState } from 'react';
-import { api, errorText, type Prefs, type Settings, type State } from './api';
+import { api, errorText, type Prefs, type Settings, type State, type SyncStatus } from './api';
 import { NewPassword, PasswordInput } from './Gate';
+import { Sync } from './Sync';
 import { Button, Modal, SelectSetting, Toggle } from './ui';
 import { ago } from './util';
 
-export type SettingsTab = 'general' | 'security' | 'backup';
+export type SettingsTab = 'general' | 'security' | 'sync' | 'backup';
 
 const TABS: [SettingsTab, string, ReactNode][] = [
   ['general', 'General', <Palette size={16} key="g" />],
   ['security', 'Security', <ShieldCheck size={16} key="s" />],
+  ['sync', 'Sync', <RefreshCw size={16} key="y" />],
   ['backup', 'Backup', <Vault size={16} key="b" />],
 ];
 
@@ -19,6 +21,8 @@ interface Props {
   state: State;
   settings: Settings;
   prefs: Prefs;
+  sync: SyncStatus;
+  refreshSync: () => Promise<void>;
   lastBackupAt: number;
   needsBackup: boolean;
   savePrefs: (p: Prefs) => Promise<void>;
@@ -49,6 +53,7 @@ export function SettingsDialog(p: Props) {
         <div className="settings-page" role="tabpanel">
           {p.tab === 'general' && <General {...p} />}
           {p.tab === 'security' && <Security {...p} />}
+          {p.tab === 'sync' && <Sync sync={p.sync} refresh={p.refreshSync} reload={p.reload} notify={p.notify} />}
           {p.tab === 'backup' && <Backup {...p} />}
         </div>
       </div>
@@ -56,7 +61,7 @@ export function SettingsDialog(p: Props) {
   );
 }
 
-function General({ prefs, savePrefs, state }: Props) {
+function General({ prefs, savePrefs, state, sync }: Props) {
   const [autostart, setAutostart] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => {
@@ -121,7 +126,9 @@ function General({ prefs, savePrefs, state }: Props) {
           }
         }}
       />
-      <p className="settings-foot">Latch {state.version}. Works offline: no account, no cloud, no tracking.</p>
+      <p className="settings-foot">
+        Latch {state.version}. Works offline, no tracking{sync.on ? '. Synced through your Google Drive.' : ', no account, no cloud.'}
+      </p>
     </>
   );
 }
