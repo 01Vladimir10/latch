@@ -8,7 +8,7 @@
   "frontend:dev:serverUrl": "auto",
   "info": {
     "productName": "Latch",
-    "productVersion": "1.1.0",
+    "productVersion": "1.1.1",
     "copyright": "Latch",
     "comments": "Two-factor codes on your desktop"
   }

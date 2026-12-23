@@ -4,10 +4,13 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"latch/internal/gdrive"
 	"latch/internal/syncer"
@@ -479,6 +482,67 @@ func (a *App) RecoveryCode(password string) ([]string, error) {
 	}
 	defer clear(key)
 	return words.Encode(key)
+}
+
+// CopyRecoveryCode puts a recovery code on the clipboard, treated like any
+// other copied secret. It returns the seconds until it is cleared, or 0.
+func (a *App) CopyRecoveryCode(code string) (int, error) {
+	code, err := tidyCode(code)
+	if err != nil {
+		return 0, err
+	}
+	return a.copySecret(code)
+}
+
+// SaveRecoveryCode asks where to save a recovery code as a text file. It
+// returns the path, or an empty string if the user cancelled.
+func (a *App) SaveRecoveryCode(code string) (string, error) {
+	code, err := tidyCode(code)
+	if err != nil {
+		return "", err
+	}
+	path, err := saveFileDialog(a.ctx, runtime.SaveDialogOptions{
+		Title:           "Save recovery code",
+		DefaultFilename: "Latch recovery code.txt",
+		Filters:         []runtime.FileFilter{{DisplayName: "Text file (*.txt)", Pattern: "*.txt"}},
+	})
+	if err != nil || path == "" {
+		return "", err
+	}
+	if !strings.EqualFold(filepath.Ext(path), ".txt") {
+		path += ".txt"
+	}
+	if err := os.WriteFile(path, []byte(recoveryFile(code, time.Now())), 0o600); err != nil {
+		return "", errors.New("the file could not be saved there. Try another folder")
+	}
+	return path, nil
+}
+
+// tidyCode checks a recovery code and returns its full words with single
+// spaces.
+func tidyCode(code string) (string, error) {
+	key, err := words.Decode(code)
+	if err != nil {
+		return "", err
+	}
+	defer clear(key)
+	list, err := words.Encode(key)
+	return strings.Join(list, " "), err
+}
+
+func recoveryFile(code string, now time.Time) string {
+	return strings.ReplaceAll(`Latch recovery code
+Saved `+now.Format("2 January 2006")+`
+
+`+code+`
+
+To get your accounts back on a new device, install Latch, open
+Settings > Sync, connect the same Google account and paste the
+24 words above.
+
+Anyone who has these words and can open your Google account can
+read all your codes. Keep this file out of your Google Drive.
+`, "\n", "\r\n")
 }
 
 // SyncNow syncs and returns the result.

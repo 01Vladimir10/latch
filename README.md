@@ -22,7 +22,7 @@ Time-based codes need a correct clock. If a site rejects a code, check Windows S
 
 ## Sync
 
-Settings → Sync connects Latch to your Google Drive. Accounts are encrypted before they leave the computer, with a key that only your devices have. You get that key as a **recovery code of 24 words**: write it on paper. You need it to add a device, and to get everything back if you lose them all.
+Settings → Sync connects Latch to your Google Drive. Accounts are encrypted before they leave the computer, with a key that only your devices have. You get that key as a **recovery code of 24 words** that you can copy into a password manager or save as a file. You need it to add a device, and to get everything back if you lose them all. Don't keep it in the same Google account.
 
 - **Don't lock yourself out.** If the code for your Google account is only in Latch, you cannot reach Google Drive without it. Keep [Google's own backup codes](https://support.google.com/accounts/answer/1187538) on paper as well.
 - Sync does not replace a backup: deleting an account deletes it on every device.

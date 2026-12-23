@@ -24,7 +24,7 @@ import (
 
 const (
 	appName     = "Latch"
-	appVersion  = "1.1.0"
+	appVersion  = "1.1.1"
 	windowClass = "LatchWindow"
 
 	minPasswordScore = 3 // zxcvbn: "safely unguessable"

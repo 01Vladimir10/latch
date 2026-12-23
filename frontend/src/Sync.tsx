@@ -1,4 +1,4 @@
-import { Cloud, KeyRound, Monitor, RefreshCw, TriangleAlert } from 'lucide-react';
+import { Cloud, Copy, Download, KeyRound, Monitor, RefreshCw, TriangleAlert } from 'lucide-react';
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { ApiError, api, type Connection, errorText, type SyncStatus } from './api';
 import { PasswordInput } from './Gate';
@@ -22,6 +22,7 @@ export function Sync({
   const [view, setView] = useState<View>('home');
   const [google, setGoogle] = useState<Connection>();
   const [words, setWords] = useState<string[]>([]);
+  const [first, setFirst] = useState(false); // the code was just made
   const [error, setError] = useState('');
 
   // Leaving the page abandons a sign-in that was not used.
@@ -56,8 +57,9 @@ export function Sync({
     home();
   };
 
-  const showWords = (w: string[]) => {
+  const showWords = (w: string[], isNew: boolean) => {
     setWords(w);
+    setFirst(isNew);
     setView('words');
     refresh();
   };
@@ -89,7 +91,7 @@ export function Sync({
           action="Turn on sync"
           cancel={google?.hasData ? 'Back' : 'Cancel'}
           onCancel={google?.hasData ? () => setView('join') : abandon}
-          onSubmit={async (password) => showWords(await api.StartSync(password))}
+          onSubmit={async (password) => showWords(await api.StartSync(password), true)}
         >
           {google?.hasData && (
             <p>
@@ -99,7 +101,7 @@ export function Sync({
           )}
           <p>
             Signed in as <strong>{google?.email}</strong>. Next you’ll get a recovery code: 24 words that open your synced
-            accounts on another device. Have pen and paper ready.
+            accounts on another device. You can copy it or save it as a file.
           </p>
         </PasswordForm>
       );
@@ -117,14 +119,14 @@ export function Sync({
         />
       );
     case 'words':
-      return <Words words={words} onDone={home} />;
+      return <Words words={words} first={first} notify={notify} onDone={home} />;
     case 'ask':
       return (
         <PasswordForm
           heading="Show recovery code"
           action="Show code"
           onCancel={home}
-          onSubmit={async (password) => showWords(await api.RecoveryCode(password))}
+          onSubmit={async (password) => showWords(await api.RecoveryCode(password), false)}
         >
           <p>Anyone who has these words and can open your Google Drive can read all your accounts.</p>
         </PasswordForm>
@@ -363,8 +365,8 @@ function JoinForm({
     <form className="settings-form" onSubmit={submit}>
       <h3>Enter your recovery code</h3>
       <p>
-        <strong>{email}</strong> already has synced accounts. Type the 24 words from your other device; the first four
-        letters of each are enough. Accounts from both sides are combined.
+        <strong>{email}</strong> already has synced accounts. Paste or type the 24 words of your recovery code; when
+        typing, the first four letters of each are enough. Accounts from both sides are combined.
       </p>
       <div className="field">
         <label htmlFor={id}>Recovery code</label>
@@ -405,18 +407,46 @@ function JoinForm({
   );
 }
 
-function Words({ words, onDone }: { words: string[]; onDone: () => void }) {
-  const [written, setWritten] = useState(false);
+function Words({
+  words,
+  first,
+  notify,
+  onDone,
+}: {
+  words: string[];
+  first: boolean;
+  notify: (text: string) => void;
+  onDone: () => void;
+}) {
+  const [kept, setKept] = useState(!first);
+  const [error, setError] = useState('');
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), []);
+  const keep = async (how: () => Promise<string>) => {
+    setError('');
+    try {
+      const done = await how();
+      if (!done) return; // cancelled
+      notify(done);
+      setKept(true);
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+  const code = words.join(' ');
+  const copy = async () => {
+    const seconds = await api.CopyRecoveryCode(code);
+    return `Recovery code copied${seconds ? ` — clears in ${seconds} s` : ''}`;
+  };
+  const save = async () => ((await api.SaveRecoveryCode(code)) ? 'Recovery code saved' : '');
   return (
     <div className="settings-form">
       <h3 ref={heading} tabIndex={-1}>
-        Write down these 24 words
+        {first ? 'Sync is on. Keep your recovery code' : 'Your recovery code'}
       </h3>
       <p>
-        On paper, in this order, and not in a photo or a file. With them and your Google account you get everything back
-        if you lose your devices.
+        You need it to add a device, or to get everything back if you lose this one. Paste it into a password manager, or
+        save it as a file, for example on a USB stick. Just don’t keep it in the same Google account.
       </p>
       <ol className="words" aria-label="Recovery code">
         {words.map((w, i) => (
@@ -426,14 +456,22 @@ function Words({ words, onDone }: { words: string[]; onDone: () => void }) {
           </li>
         ))}
       </ol>
+      {first && <p className="muted">While you have this computer, you can see the code again in Settings → Sync.</p>}
+      {error && (
+        <p className="field-error" role="alert">
+          {error}
+        </p>
+      )}
       <footer className="modal-foot">
-        <label className="check">
-          <input type="checkbox" checked={written} onChange={(e) => setWritten(e.target.checked)} /> I’ve written them
-          down
-        </label>
+        <Button onClick={() => keep(copy)}>
+          <Copy size={14} /> Copy
+        </Button>
+        <Button onClick={() => keep(save)}>
+          <Download size={14} /> Save as file…
+        </Button>
         <span className="spacer" />
-        <Button variant="primary" disabled={!written} onClick={onDone}>
-          Done
+        <Button variant={kept ? 'primary' : 'ghost'} onClick={onDone}>
+          {kept ? 'Done' : 'Skip for now'}
         </Button>
       </footer>
     </div>

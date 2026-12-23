@@ -1372,8 +1372,8 @@ kbd {
 }
 .words {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  grid-template-rows: repeat(8, auto);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-rows: repeat(6, auto);
   grid-auto-flow: column;
   gap: 6px;
   margin: 0;
@@ -1383,8 +1383,8 @@ kbd {
 .words li {
   display: flex;
   align-items: baseline;
-  gap: 8px;
-  padding: 5px 10px;
+  gap: 7px;
+  padding: 5px 8px;
   border-radius: 6px;
   background: var(--bg-field);
   font-weight: 500;
@@ -1403,12 +1403,6 @@ kbd {
   padding: 8px 10px;
   line-height: 1.5;
   resize: none;
-}
-.check {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  cursor: pointer;
 }
 
 .menu {

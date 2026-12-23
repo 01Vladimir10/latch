@@ -145,8 +145,20 @@ try {
     assert.equal(words.length, 24);
     assert(words.every((w) => /^[a-z]{3,8}$/.test(w)));
     await pc.shot('22-sync-words');
-    assert(await pc.button('Done').isDisabled());
-    await pc.page.getByRole('checkbox').check();
+    await pc.button('Skip for now').waitFor();
+    // Everything is visible without scrolling, and no word is cut off.
+    const fits = await pc.button('Skip for now').evaluate((b) => {
+      const page = b.closest('.settings-page');
+      const words = [...document.querySelectorAll('.words li')];
+      return page.scrollHeight <= page.clientHeight && words.every((w) => w.scrollWidth <= w.clientWidth);
+    });
+    assert(fits, 'the recovery code page does not fit');
+    await pc.button('Save as file…').click();
+    await pc.page.getByText('Recovery code saved').waitFor();
+    const file = path.join(pc.dir, 'chosen.txt');
+    assert(fs.readFileSync(file, 'utf8').split('\r\n').includes(words.join(' ')));
+    fs.rmSync(file); // the last step checks that nothing else holds it
+    await pc.shot('22b-sync-words-saved');
     await pc.button('Done').click();
     await pc.page.getByText('Synced just now').waitFor();
     assert.equal((await control('')).length, 1);
@@ -254,6 +266,27 @@ try {
   await step('the recovery code can be shown again', async () => {
     assert.match(await pc.refused('RecoveryCode', 'wrong'), /^wrong-password/);
     assert.deepEqual(await pc.go('RecoveryCode', PW), words);
+    for (const f of ['CopyRecoveryCode', 'SaveRecoveryCode']) assert.match(await pc.refused(f, 'not a code'), /24 words/);
+    await pc.openSync();
+    await pc.button('Show…').click();
+    await pc.page.getByLabel('Master password').fill(PW);
+    await pc.button('Show code').click();
+    await pc.button('Done').waitFor();
+    await pc.button('Copy').click();
+    await pc.page.getByText(/Recovery code copied — clears in \d+ s/).waitFor();
+    // Pasting it is how most people will enter it on the next device.
+    await laptop.openSync();
+    await laptop.button('Turn off…').click();
+    await laptop.button('Turn off').click();
+    await laptop.button('Connect Google Drive…').click();
+    const box = laptop.page.getByRole('textbox', { name: 'Recovery code' });
+    await box.press('Control+v');
+    await laptop.page.getByText('24 of 24 words').waitFor();
+    await laptop.button('Join').click();
+    await laptop.page.getByText('This computer', { exact: true }).waitFor();
+    await laptop.closeSettings();
+    await pc.button('Done').click();
+    await pc.closeSettings();
   });
 
   await step('locking ends sync', async () => {
@@ -285,7 +318,7 @@ try {
 
   await step('nothing readable on disk or at Google', async () => {
     const files = await control('');
-    assert.equal(files.length, 2);
+    assert.equal(files.length, 3); // the laptop left and joined again as a new device
     await Promise.all([pc.quit(), laptop.quit()]);
     const needles = ['someone@example.com', 'refresh_token', words.slice(0, 4).join(' '), 'typed on the pc', 'KRSXG5CTMVRXEZLU', 'GitHub Work'];
     const encodings = needles.flatMap((n) => [Buffer.from(n), Buffer.from(n, 'utf16le')]);

@@ -350,3 +350,29 @@ func TestNoGoogleInThisBuild(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestRecoveryFile(t *testing.T) {
+	key := make([]byte, words.KeyLen)
+	for i := range key {
+		key[i] = byte(i * 7)
+	}
+	list, err := words.Encode(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, err := tidyCode("  " + strings.ToUpper(strings.Join(list, "\n")))
+	if err != nil || code != strings.Join(list, " ") {
+		t.Fatalf("%q, %v", code, err)
+	}
+	if _, err := tidyCode(strings.Join(list[1:], " ")); err == nil {
+		t.Error("23 words were accepted")
+	}
+	text := recoveryFile(code, time.Date(2026, 12, 23, 0, 0, 0, 0, time.UTC))
+	if strings.Count(text, "\n") != strings.Count(text, "\r\n") || !strings.Contains(text, "Saved 23 December 2026\r\n") {
+		t.Errorf("%q", text)
+	}
+	// The code has a line of its own, so it can be selected and pasted.
+	if !slices.Contains(strings.Split(text, "\r\n"), code) {
+		t.Error("the code is not on its own line")
+	}
+}

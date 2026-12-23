@@ -15,6 +15,8 @@ export function ConnectGoogle():Promise<main.Connection>;
 
 export function CopyCode(arg1:string):Promise<number>;
 
+export function CopyRecoveryCode(arg1:string):Promise<number>;
+
 export function CreateVault(arg1:string):Promise<void>;
 
 export function DeleteAccount(arg1:string):Promise<void>;
@@ -64,6 +66,8 @@ export function RevealCode(arg1:string):Promise<main.Code>;
 export function RevealSecret(arg1:string,arg2:string):Promise<main.Secret>;
 
 export function SaveDetails(arg1:string,arg2:vault.Details,arg3:vault.Details):Promise<void>;
+
+export function SaveRecoveryCode(arg1:string):Promise<string>;
 
 export function ScanFrame(arg1:string):Promise<main.ScanResult>;
 

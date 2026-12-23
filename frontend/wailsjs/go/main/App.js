@@ -26,6 +26,10 @@ export function CopyCode(arg1) {
   return window['go']['main']['App']['CopyCode'](arg1);
 }
 
+export function CopyRecoveryCode(arg1) {
+  return window['go']['main']['App']['CopyRecoveryCode'](arg1);
+}
+
 export function CreateVault(arg1) {
   return window['go']['main']['App']['CreateVault'](arg1);
 }
@@ -124,6 +128,10 @@ export function RevealSecret(arg1, arg2) {
 
 export function SaveDetails(arg1, arg2, arg3) {
   return window['go']['main']['App']['SaveDetails'](arg1, arg2, arg3);
+}
+
+export function SaveRecoveryCode(arg1) {
+  return window['go']['main']['App']['SaveRecoveryCode'](arg1);
 }
 
 export function ScanFrame(arg1) {
