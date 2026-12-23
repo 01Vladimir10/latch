@@ -5,6 +5,7 @@ import (
 	"os"
 	"runtime"
 	"sync"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -129,8 +130,9 @@ func (s *Shell) loop(ready chan<- error) {
 		return
 	}
 	s.hwnd = hwnd
-	const thisSession = 0
-	procWTSRegisterSession.Call(hwnd, thisSession)
+	if !s.watchSession() {
+		go s.retryWatchSession()
+	}
 	r, _, _ := procRegisterWindowMessage.Call(uintptr(unsafe.Pointer(utf16("TaskbarCreated"))))
 	s.taskbarCreated = uint32(r)
 	if exe, err := os.Executable(); err == nil {
@@ -147,6 +149,24 @@ func (s *Shell) loop(ready chan<- error) {
 		}
 		procTranslateMessage.Call(uintptr(unsafe.Pointer(&m)))
 		procDispatchMessage.Call(uintptr(unsafe.Pointer(&m)))
+	}
+}
+
+func (s *Shell) watchSession() bool {
+	const thisSession = 0
+	r, _, _ := procWTSRegisterSession.Call(s.hwnd, thisSession)
+	return r != 0
+}
+
+// retryWatchSession covers starting together with Windows, when the service
+// that reports session locks may not be up yet. Missing it would silently
+// disable locking the vault together with Windows.
+func (s *Shell) retryWatchSession() {
+	for ok := false; !ok; {
+		time.Sleep(2 * time.Second)
+		if s.invoke(func() { ok = s.watchSession() }) != nil {
+			return
+		}
 	}
 }
 

@@ -11,7 +11,6 @@ export namespace main {
 	    digits: number;
 	    period: number;
 	    algorithm: string;
-	    hasNotes: boolean;
 	    createdAt: number;
 	    deletedAt: number;
 	
@@ -31,7 +30,6 @@ export namespace main {
 	        this.digits = source["digits"];
 	        this.period = source["period"];
 	        this.algorithm = source["algorithm"];
-	        this.hasNotes = source["hasNotes"];
 	        this.createdAt = source["createdAt"];
 	        this.deletedAt = source["deletedAt"];
 	    }

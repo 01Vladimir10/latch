@@ -1,0 +1,58 @@
+# Latch
+
+Two-factor codes on your Windows desktop, in an encrypted vault that never leaves your computer.
+
+- **Fast.** Press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd> anywhere, type a few letters, press <kbd>Enter</kbd>, paste.
+- **Easy to fill.** Scan a QR code from your screen, webcam or an image, paste a link, or type a setup key. Google Authenticator exports are supported, so moving from a phone takes a minute.
+- **Private.** No account, no cloud, no tracking.
+
+## Install
+
+Needs [Go](https://go.dev/dl), [Node.js](https://nodejs.org) and [pnpm](https://pnpm.io).
+
+```powershell
+.\scripts\build.ps1
+.\scripts\install.ps1
+```
+
+`install.ps1` copies the app to `%LOCALAPPDATA%\Programs\Latch` and adds a Start menu entry. Run both again to update. `install.ps1 -Uninstall` removes the app and leaves the vault.
+
+## Before you rely on it
+
+1. **Write down your master password.** It cannot be reset by anyone.
+2. **Make a backup** (Settings → Backup) and keep it off this computer. If the disk dies without one, you will need each service's recovery codes.
+3. **Keep your phone's authenticator** until you have signed in once with a code from Latch for each account.
+
+Time-based codes need a correct clock. If a site rejects a code, check Windows Settings → Time & language → *Sync now*.
+
+## Keyboard
+
+| Keys | Action |
+| --- | --- |
+| Alt+Shift+O | Open or hide Latch from anywhere (can be changed) |
+| Ctrl+K or / | Search |
+| ↑ ↓ Enter | Choose an account and copy its code |
+| Ctrl+N | New account |
+| Ctrl+L | Lock |
+| Ctrl+, | Settings |
+
+## Security
+
+See [docs/SECURITY.md](docs/SECURITY.md) for the design, the file format and what Latch does *not* protect against.
+
+## Development
+
+```powershell
+.\scripts\test.ps1         # vet, unit tests, types, known vulnerabilities
+.\scripts\test.ps1 -E2E    # also drives the real app
+```
+
+| Path | Contents |
+| --- | --- |
+| `internal/otp` | HOTP/TOTP, `otpauth://` links, Google Authenticator exports |
+| `internal/vault` | Encryption, file format, storage |
+| `internal/qr` | Reading and writing QR codes |
+| `internal/platform` | Clipboard, tray, shortcut, screen capture, process hardening |
+| `app.go` | Everything the UI is allowed to call |
+| `frontend` | React UI |
+| `e2e` | End-to-end test |

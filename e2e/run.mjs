@@ -161,6 +161,8 @@ try {
     await button('Close details').click();
     await page.getByRole('listitem').getByText('Work').waitFor();
     await page.getByRole('listitem').getByText('Dev').waitFor();
+    // Every name must map to a colour.
+    assert.equal(await page.locator('[class*="undefined"]').count(), 0);
   });
 
   await step('duplicate keys are refused', async () => {
@@ -196,6 +198,7 @@ try {
   await step('codes match an independent implementation', async () => {
     const left = 30_000 - (Date.now() % 30_000);
     if (left < 2500) await page.waitForTimeout(left + 1200);
+    assert.equal(await page.locator('[class*="undefined"]').count(), 0);
     assert.equal(await codeOf('GitHub'), totp(SECRET));
     assert.equal(await codeOf('Google'), totp('GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ'));
     assert.equal(

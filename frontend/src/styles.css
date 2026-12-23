@@ -627,7 +627,8 @@ input[type='password']::-ms-reveal {
   height: 10px;
   margin: 0 4px;
   border-radius: 3px;
-  filter: saturate(2.2) brightness(0.92);
+  background: currentColor !important;
+  opacity: 0.75;
 }
 .nudge {
   display: flex;

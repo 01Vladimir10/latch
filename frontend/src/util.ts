@@ -34,7 +34,7 @@ const TAG_COLORS = ['blue', 'green', 'orange', 'purple', 'pink', 'yellow', 'red'
 export function tagColor(tag: string) {
   let h = 0x811c9dc5; // FNV-1a
   for (const c of tag.toLowerCase()) h = Math.imul(h ^ c.codePointAt(0)!, 0x01000193) >>> 0;
-  return TAG_COLORS[(h ^ (h >>> 15)) % TAG_COLORS.length];
+  return TAG_COLORS[((h ^ (h >>> 15)) >>> 0) % TAG_COLORS.length];
 }
 
 export function allTags(accounts: Account[]) {

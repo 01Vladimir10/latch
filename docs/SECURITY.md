@@ -1,0 +1,70 @@
+# Security design
+
+## What it protects against
+
+| Threat | Protection |
+| --- | --- |
+| Someone copies the vault or a backup | Argon2id and XChaCha20-Poly1305; strong password enforced |
+| Someone modifies the vault | Every byte is authenticated; changes are rejected |
+| Someone uses the computer while you are away | Locks when idle, with Windows, on sleep, and on user switch |
+| Other programs reading the clipboard later | Codes are kept out of clipboard history and cloud sync, and cleared after 30 s |
+| Screen sharing, recordings, screenshots, Recall | The window is excluded from capture |
+| Non-administrator programs reading the app's memory | The process denies memory access, thread injection and handle duplication to other processes of the same user |
+| Losing data in a crash or power cut | Atomic, flushed and verified writes, and one previous version |
+
+## What it does not protect against
+
+- **Malware that is already running as you, or as administrator.** It can log the master password as you type it. The process protections raise the bar but do not remove this risk. No desktop authenticator can.
+- **Memory remnants.** Keys and secrets are overwritten on lock, but Go's garbage collector and the browser engine may leave copies (the typed password passes through both). Memory can also reach the page file or hibernation file. Use BitLocker.
+- **The browser engine's own process.** While unlocked, codes on screen exist in WebView2 processes, which are not covered by the memory protections above. Setup keys only get there if you type them in or choose to reveal them. *Hide codes* keeps codes out as well.
+- **Losing the second factor's independence.** If your passwords live on the same computer, someone who fully controls it has both. Consider a hardware key for your most important accounts, such as email.
+- **Old copies.** After a password change, earlier backups still open with the old password.
+
+Latch has not been audited by a third party.
+
+## Cryptography
+
+- **Key derivation:** Argon2id, 256 MiB, 3 passes, 4 lanes, 32-byte random salt. The OWASP minimum is 19 MiB with 2 passes.
+- **Encryption:** XChaCha20-Poly1305 with random 24-byte nonces.
+- **Key hierarchy:** the password-derived key wraps a random 256-bit vault key, which encrypts the content. Changing the password replaces both keys and overwrites the previous version.
+- **Password rules:** at least 12 characters and a zxcvbn score of 3 or more; no composition rules (NIST SP 800-63B). Input is normalised to NFKC.
+- **Codes:** RFC 4226 and RFC 6238, tested against the published vectors.
+
+Primitives come from Go's standard library and `golang.org/x/crypto`. Nothing is home-made except the file layout.
+
+## Vault file
+
+`%APPDATA%\Latch\vault.latch`; backups use the same format with their own salt and key. Integers are little-endian.
+
+| Offset | Size | Field |
+| --- | --- | --- |
+| 0 | 8 | `LATCHVLT` |
+| 8 | 2 | Format version (1) |
+| 10 | 1 | KDF (1 = Argon2id) |
+| 11 | 4 | Argon2 passes |
+| 15 | 4 | Argon2 memory, KiB |
+| 19 | 1 | Argon2 lanes |
+| 20 | 32 | Salt |
+| 52 | 24 | Nonce for the wrapped key |
+| 76 | 48 | Wrapped vault key (authenticates bytes 0–51) |
+| 124 | 24 | Nonce for the content |
+| 148 | n | Content (authenticates bytes 0–123) |
+| end | 32 | SHA-256 of everything above |
+
+The content is JSON padded to a multiple of 4 KiB, which hides the number of accounts. The checksum only distinguishes damage from a wrong password; integrity comes from Poly1305.
+
+`preferences.json` next to it is not encrypted. It holds the theme, shortcut and window behaviour. Anything that affects security is stored in the vault, so other programs cannot quietly change it.
+
+## Application
+
+- **Setup keys stay in the Go process.** Scanned codes are decoded there, and the UI only receives names. Copying a code does not pass through the UI either. Showing a key again requires the master password.
+- **Strict content security policy.** Only bundled scripts, styles and fonts; no inline code; Trusted Types enforced.
+- **Browser autofill is off at engine level.** WebView2 otherwise saves typed text to an unencrypted database, ignoring `autocomplete="off"`. The app refuses to start if this cannot be applied, and the end-to-end test checks the disk for leaks.
+- **The page may use the camera and nothing else.** Wails grants all permissions by default.
+- **No debugger access.** WebView2 accepts debugging switches from environment variables, the registry and the host's command line. Release builds block all of them.
+- **No network code and no listening ports.** The WebView2 runtime is a Microsoft component that Windows keeps up to date and may contact Microsoft on its own.
+- **Repeated wrong passwords** are delayed by up to a minute. This only slows down guessing in the app; Argon2id is what protects a stolen file.
+
+## Dependencies
+
+Versions are pinned with checksums in `go.sum` and `pnpm-lock.yaml`. `scripts/test.ps1` checks them against the Go and npm vulnerability databases.

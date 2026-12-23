@@ -121,7 +121,7 @@ function General({ prefs, savePrefs, state }: Props) {
           }
         }}
       />
-      <p className="settings-foot">Latch {state.version}. Works offline and never connects to the internet.</p>
+      <p className="settings-foot">Latch {state.version}. Works offline: no account, no cloud, no tracking.</p>
     </>
   );
 }

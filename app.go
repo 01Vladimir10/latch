@@ -38,18 +38,19 @@ type App struct {
 	dataDir   string
 	prefsPath string
 
-	mu       sync.Mutex
-	prefs    Prefs
-	quitting bool
-	pending  []candidate // scanned but not yet added
-	batches  map[int32]map[int]bool
-	batch    int32
-	batchLen int
-	skipped  int
-	failures int
-	retryAt  time.Time
-	restore  string // backup file chosen in the open dialog
-	clip     clipState
+	mu         sync.Mutex
+	prefs      Prefs
+	quitting   bool
+	pending    []candidate // scanned but not yet added
+	batches    map[int32]map[int]bool
+	batch      int32
+	batchLen   int
+	skipped    int
+	unlockedAt time.Time
+	failures   int
+	retryAt    time.Time
+	restore    string // backup file chosen in the open dialog
+	clip       clipState
 
 	unlockMu sync.Mutex // serialises password checks
 
@@ -190,10 +191,28 @@ func (a *App) watchIdle() {
 	for range time.Tick(time.Second) {
 		limit := 0
 		_ = a.vault.Read(func(d *vault.Data) { limit = d.Settings.AutoLockMinutes })
-		if limit > 0 && platform.IdleTime() >= time.Duration(limit)*time.Minute {
+		a.mu.Lock()
+		open := time.Since(a.unlockedAt)
+		a.mu.Unlock()
+		if shouldAutoLock(limit, platform.IdleTime(), open) {
 			a.Lock()
 		}
 	}
+}
+
+// shouldAutoLock decides whether to lock after idle time without input. The
+// countdown never starts before the vault was opened, because unlocking does
+// not have to involve the keyboard or mouse (accessibility tools, for one).
+func shouldAutoLock(limitMinutes int, idle, open time.Duration) bool {
+	return limitMinutes > 0 && min(idle, open) >= time.Duration(limitMinutes)*time.Minute
+}
+
+// markUnlock restarts the auto-lock countdown. It runs before the vault opens
+// so that the watcher can never see an open vault with an old timestamp.
+func (a *App) markUnlock() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.unlockedAt = time.Now()
 }
 
 // HideWindow hides the window, returning focus to the previous program.
@@ -272,6 +291,7 @@ func (a *App) CreateVault(password string) error {
 	if err := a.requireStrong(password); err != nil {
 		return err
 	}
+	a.markUnlock()
 	if err := a.vault.Create(password); err != nil {
 		return err
 	}
@@ -282,6 +302,7 @@ func (a *App) CreateVault(password string) error {
 // Unlock opens the vault.
 func (a *App) Unlock(password string) error {
 	return a.guard(func() error {
+		a.markUnlock()
 		if err := a.vault.Unlock(password); err != nil {
 			return err
 		}
@@ -347,7 +368,6 @@ type Account struct {
 	Digits    int      `json:"digits"`
 	Period    int      `json:"period"`
 	Algorithm string   `json:"algorithm"`
-	HasNotes  bool     `json:"hasNotes"`
 	CreatedAt int64    `json:"createdAt"`
 	DeletedAt int64    `json:"deletedAt"`
 }
@@ -369,7 +389,7 @@ func (a *App) GetOverview() (Overview, error) {
 			o.Accounts = append(o.Accounts, Account{
 				ID: e.ID, Type: string(e.Type), Issuer: e.Issuer, Account: e.Account, Icon: e.Icon,
 				Tags: append([]string{}, e.Tags...), Favorite: e.Favorite, Digits: e.Digits, Period: e.Period,
-				Algorithm: string(e.Algorithm), HasNotes: e.Notes != "", CreatedAt: e.CreatedAt, DeletedAt: e.DeletedAt,
+				Algorithm: string(e.Algorithm), CreatedAt: e.CreatedAt, DeletedAt: e.DeletedAt,
 			})
 			o.NeedsBackup = o.NeedsBackup || e.DeletedAt == 0 && e.CreatedAt > d.LastBackupAt
 		}
