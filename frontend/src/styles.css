@@ -1398,6 +1398,19 @@ kbd {
   font-variant-numeric: tabular-nums;
   color: var(--text-3);
 }
+.points.numbered {
+  padding-left: 20px;
+  list-style: decimal;
+}
+.points.numbered li {
+  display: list-item;
+}
+.pair-code {
+  justify-self: center;
+  width: 264px;
+  border-radius: 10px;
+  image-rendering: pixelated;
+}
 .words-input {
   height: 104px;
   padding: 8px 10px;

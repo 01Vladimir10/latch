@@ -4,106 +4,16 @@
 //
 // Needs a build with `-tags latchtest`. Opens two windows for about a minute.
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
-import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { control, Device, google, googleProcess, PW, shots, step, temp } from './devices.mjs';
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const { chromium } = createRequire(path.join(root, 'frontend/'))('playwright-core');
-const shots = process.env.LATCH_SHOTS;
-const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'latch-sync-'));
-const PW = 'violet anchor monsoon ledger';
-
-class Device {
-  problems = [];
-  constructor(name, port, google) {
-    Object.assign(this, { name, port, google, dir: path.join(temp, name) });
-    fs.mkdirSync(this.dir);
-  }
-  async launch() {
-    this.app = spawn(path.join(root, 'build/bin/Latch-test.exe'), [`--edge-webview-switches=--remote-debugging-port=${this.port}`], {
-      env: { ...process.env, LATCH_TEST_DIR: this.dir, LATCH_TEST_GOOGLE: this.google },
-      stdio: 'ignore',
-    });
-    for (let i = 0; ; i++) {
-      try {
-        this.browser = await chromium.connectOverCDP(`http://127.0.0.1:${this.port}`);
-        break;
-      } catch (e) {
-        if (i > 50) throw e;
-        await new Promise((r) => setTimeout(r, 200));
-      }
-    }
-    this.page = this.browser.contexts()[0].pages()[0];
-    this.page.setDefaultTimeout(10_000);
-    this.page.on('console', (m) => m.type() === 'error' && this.problems.push(m.text()));
-    this.page.on('pageerror', (e) => this.problems.push(String(e)));
-    await this.page.waitForSelector('#root > *');
-  }
-  async quit() {
-    const { app } = this;
-    if (!app || app.exitCode !== null || app.signalCode !== null) return;
-    const gone = new Promise((r) => app.once('exit', r));
-    await this.browser?.close().catch(() => {});
-    app.kill();
-    await gone;
-    await new Promise((r) => setTimeout(r, 1000)); // let the WebView processes go
-  }
-  go(fn, ...args) {
-    return this.page.evaluate(([f, a]) => window.go.main.App[f](...a), [fn, args]);
-  }
-  async refused(fn, ...args) {
-    return this.page.evaluate(([f, a]) => window.go.main.App[f](...a).then(() => null, (e) => e.message), [fn, args]);
-  }
-  button(name) {
-    return this.page.getByRole('button', { name, exact: true });
-  }
-  row(name) {
-    return this.page.getByRole('listitem').filter({ hasText: name });
-  }
-  async create() {
-    await this.page.getByLabel('Master password').fill(PW);
-    await this.page.getByLabel('Repeat password').fill(PW);
-    await this.button('Create vault').click();
-    await this.page.getByText('Add your first account').waitFor();
-  }
-  async add(service, key) {
-    await this.page.keyboard.press('Control+n');
-    await this.page.getByRole('button', { name: /Enter setup key/ }).click();
-    await this.page.getByLabel('Service', { exact: true }).fill(service);
-    await this.page.getByRole('textbox', { name: 'Setup key' }).fill(key);
-    await this.button('Add account').click();
-    await this.page.getByLabel(`Details for ${service}`).waitFor();
-    await this.button('Close details').click();
-  }
-  async openSync() {
-    await this.page.keyboard.press('Control+,');
-    await this.page.getByRole('tab', { name: 'Sync' }).click();
-  }
-  async closeSettings() {
-    await this.page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
-  }
-  async shot(name) {
-    if (!shots) return;
-    await this.page.waitForTimeout(250);
-    await this.page.screenshot({ path: path.join(shots, `${name}.png`) });
-  }
-}
-
-const step = async (name, fn) => {
-  const t = Date.now();
-  await fn();
-  console.log(`ok  ${name} (${Date.now() - t} ms)`);
-};
-
-const googleExe = path.join(temp, 'google.exe');
-execFileSync('go', ['build', '-o', googleExe, './e2e/google'], { cwd: root, stdio: 'inherit' });
-const googleProcess = spawn(googleExe, { stdio: ['ignore', 'pipe', 'inherit'] });
-const google = await new Promise((r) => googleProcess.stdout.once('data', (b) => r(String(b).trim())));
-const control = async (what) => (await fetch(`${google}/control?do=${what}`)).json();
+// Windows denies all clipboard access while the session is locked.
+const clipboardWorks = (() => {
+  const probe = `Add-Type 'using System;using System.Runtime.InteropServices;public class C{[DllImport("user32.dll")]public static extern bool OpenClipboard(IntPtr h);[DllImport("user32.dll")]public static extern bool CloseClipboard();}'; [C]::OpenClipboard(0); [void][C]::CloseClipboard()`;
+  return execFileSync('pwsh', ['-NoProfile', '-Command', probe], { encoding: 'utf8' }).includes('True');
+})();
 
 const pc = new Device('pc', 9341, google);
 const laptop = new Device('laptop', 9342, google);
@@ -161,12 +71,18 @@ try {
     await pc.shot('22b-sync-words-saved');
     await pc.button('Done').click();
     await pc.page.getByText('Synced just now').waitFor();
-    assert.equal((await control('')).length, 1);
+    assert.equal((await control('')).length, 2); // the accounts and the key for the master password
   });
 
   await step('join from another device', async () => {
     await laptop.openSync();
     await laptop.button('Connect Google Drive…').click();
+    await laptop.page.getByText('Get your synced accounts').waitFor();
+    await laptop.shot('23a-sync-password');
+    await laptop.page.getByLabel('Master password').fill('not the right one');
+    await laptop.button('Get my accounts').click();
+    await laptop.page.getByRole('alert').waitFor();
+    await laptop.button('Use the recovery code').click();
     const box = laptop.page.getByRole('textbox', { name: 'Recovery code' });
     await laptop.button('I don’t have the code').click();
     await laptop.page.getByText('a new, separate set').waitFor();
@@ -272,15 +188,19 @@ try {
     await pc.page.getByLabel('Master password').fill(PW);
     await pc.button('Show code').click();
     await pc.button('Done').waitFor();
-    await pc.button('Copy').click();
-    await pc.page.getByText(/Recovery code copied — clears in \d+ s/).waitFor();
+    if (clipboardWorks) {
+      await pc.button('Copy').click();
+      await pc.page.getByText(/Recovery code copied — clears in \d+ s/).waitFor();
+    } else console.log('SKIPPED  copying the recovery code (clipboard unavailable: is Windows locked?)');
     // Pasting it is how most people will enter it on the next device.
     await laptop.openSync();
     await laptop.button('Turn off…').click();
     await laptop.button('Turn off').click();
     await laptop.button('Connect Google Drive…').click();
+    await laptop.button('Use the recovery code').click();
     const box = laptop.page.getByRole('textbox', { name: 'Recovery code' });
-    await box.press('Control+v');
+    if (clipboardWorks) await box.press('Control+v');
+    else await box.fill(words.join(' '));
     await laptop.page.getByText('24 of 24 words').waitFor();
     await laptop.button('Join').click();
     await laptop.page.getByText('This computer', { exact: true }).waitFor();
@@ -313,14 +233,29 @@ try {
     await pc.button('Connect Google Drive…').waitFor();
     await pc.closeSettings();
     assert.equal(await pc.page.getByRole('listitem').count(), 2);
+    // Back in with nothing but Google and the master password.
+    await pc.openSync();
+    await pc.button('Connect Google Drive…').click();
+    await pc.page.getByLabel('Master password').fill(PW);
+    await pc.button('Get my accounts').click();
+    await pc.page.getByText('This computer', { exact: true }).waitFor();
+    await pc.button('Add…').click();
+    await pc.shot('28-add-phone');
+    await pc.page.getByLabel('Master password').fill(PW);
+    await pc.button('Show QR code').click();
+    await pc.page.getByAltText('QR code that connects a phone').waitFor();
+    await pc.shot('29-phone-code');
+    await pc.button('Done').click();
+    await pc.closeSettings();
+    assert.equal(await pc.page.getByRole('listitem').count(), 2);
     assert.equal((await laptop.go('SyncNow')).error, '');
   });
 
   await step('nothing readable on disk or at Google', async () => {
     const files = await control('');
-    assert.equal(files.length, 3); // the laptop left and joined again as a new device
+    assert.equal(files.length, 5); // both left and joined again as new devices, and one key file
     await Promise.all([pc.quit(), laptop.quit()]);
-    const needles = ['someone@example.com', 'refresh_token', words.slice(0, 4).join(' '), 'typed on the pc', 'KRSXG5CTMVRXEZLU', 'GitHub Work'];
+    const needles = ['someone@example.com', 'refresh_token', words.slice(0, 4).join(' '), 'typed on the pc', PW, 'KRSXG5CTMVRXEZLU', 'GitHub Work'];
     const encodings = needles.flatMap((n) => [Buffer.from(n), Buffer.from(n, 'utf16le')]);
     const check = (b, where) => encodings.forEach((n) => assert(!b.includes(n), `${where} contains ${n}`));
     for (const f of files) check(Buffer.from(f.Data, 'base64'), 'Google Drive');
@@ -330,7 +265,7 @@ try {
   });
 
   assert.deepEqual([...pc.problems, ...laptop.problems], [], 'console errors');
-  console.log('all good');
+  console.log(clipboardWorks ? 'all good' : 'passed, but copying the recovery code was SKIPPED');
 } catch (e) {
   for (const d of [pc, laptop]) if (shots) await d.page?.screenshot({ path: path.join(shots, `failure-${d.name}.png`) }).catch(() => {});
   console.error(e, '\nconsole:', pc.problems, laptop.problems);

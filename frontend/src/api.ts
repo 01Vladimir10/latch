@@ -1,13 +1,13 @@
 import * as Go from '../wailsjs/go/main/App';
-import type { main, vault } from '../wailsjs/go/models';
+import type { intake, main, strength, vault } from '../wailsjs/go/models';
 
 export type Account = main.Account;
 export type Code = main.Code;
-export type Preview = main.Preview;
+export type Preview = intake.Preview;
 export type Settings = vault.Settings;
 export type Prefs = main.Prefs;
 export type State = main.State;
-export type Strength = main.Strength;
+export type Strength = strength.Strength;
 export type Details = vault.Details;
 export type SyncStatus = Omit<main.SyncStatus, 'convertValues'>;
 export type Connection = main.Connection;
@@ -15,7 +15,7 @@ export type Connection = main.Connection;
 // The generated scan result is a class with conversion helpers; the UI only
 // ever needs its plain fields.
 export type ScanResult = Pick<
-  main.ScanResult,
+  intake.Result,
   'found' | 'accounts' | 'skipped' | 'batchGot' | 'batchSize'
 >;
 

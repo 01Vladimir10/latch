@@ -3,6 +3,7 @@ package vault
 import (
 	"bytes"
 	"crypto/subtle"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -31,9 +32,10 @@ const maxPasswordLen = 1024 // bytes
 
 // Vault is a password-protected store. It is safe for concurrent use.
 type Vault struct {
-	path string
-	kdf  kdfParams
-	now  func() time.Time
+	path    string
+	kdf     kdfParams
+	syncKDF kdfParams // for key files, which leave this device
+	now     func() time.Time
 
 	// OnChange, if set before first use, is called after every saved change
 	// except those that arrived by sync. It must not block or use the vault.
@@ -47,7 +49,7 @@ type Vault struct {
 
 // New returns a locked vault backed by the file at path.
 func New(path string) *Vault {
-	return &Vault{path: path, kdf: defaultKDF, now: time.Now}
+	return &Vault{path: path, kdf: defaultKDF, syncKDF: defaultKDF, now: time.Now}
 }
 
 func (v *Vault) previousPath() string { return v.path + ".previous" }
@@ -87,6 +89,39 @@ func checkNewPassword(pw string) error {
 func checkPasswordLen(pw string) error {
 	if len(pw) > maxPasswordLen {
 		return errors.New("that password is too long")
+	}
+	return nil
+}
+
+// SecretLen is the length of the secret that NewSecured expects.
+const SecretLen = 32
+
+// NewSecured is for devices with secure key storage: instead of a password the
+// vault takes a random secret, as text from SecretPassword.
+func NewSecured(path string) *Vault {
+	v := New(path)
+	v.kdf = secretKDF
+	return v
+}
+
+// SecretPassword turns a random secret into what Create and Unlock accept.
+func SecretPassword(secret []byte) (string, error) {
+	if len(secret) != SecretLen {
+		return "", errors.New("the vault secret has the wrong length")
+	}
+	return hex.EncodeToString(secret), nil
+}
+
+// Erase locks the vault and deletes it from this device.
+func (v *Vault) Erase() error {
+	v.Lock()
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.removeStaleTemp()
+	for _, p := range []string{v.path, v.previousPath()} {
+		if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
 	}
 	return nil
 }
@@ -235,8 +270,17 @@ func (v *Vault) ChangePassword(current, next string) error {
 	if err := checkNewPassword(next); err != nil {
 		return err
 	}
+	data := v.data.clone()
+	defer func() { data.wipe() }() // whichever copy is no longer used
+	if s := data.Sync; s != nil && s.KeyBox != nil {
+		box, err := sealKey(s.Key, s.Device, next, v.syncKDF)
+		if err != nil {
+			return err
+		}
+		s.KeyBox = box
+	}
 	header, key := newHeader(next, v.kdf)
-	file, err := seal(header, key, v.data)
+	file, err := seal(header, key, data)
 	if err != nil {
 		wipe(key)
 		return err
@@ -247,6 +291,10 @@ func (v *Vault) ChangePassword(current, next string) error {
 	}
 	wipe(v.key)
 	v.header, v.key = header, key
+	v.data, data = data, v.data
+	if v.OnChange != nil {
+		v.OnChange()
+	}
 	if err := writeFile(v.previousPath(), file); err != nil {
 		if rmErr := os.Remove(v.previousPath()); rmErr != nil && !errors.Is(rmErr, fs.ErrNotExist) {
 			return fmt.Errorf("your password was changed, but an older copy at %s could not be removed: %w", v.previousPath(), rmErr)

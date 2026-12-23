@@ -57,6 +57,9 @@ type SyncState struct {
 	Clock      int64                `json:"clock"` // latest stamp issued or seen
 	Tombstones map[string]Tombstone `json:"tombstones,omitempty"`
 
+	// Key locked with this device's password, for its key file.
+	KeyBox []byte `json:"keyBox,omitempty"`
+
 	// The sign-in to the storage. It belongs to this device and is never
 	// part of a sync file or a backup.
 	Account *SyncAccount `json:"account,omitempty"`
@@ -74,6 +77,7 @@ func (s *SyncState) clone() *SyncState {
 	}
 	c := *s
 	c.Key = bytes.Clone(s.Key)
+	c.KeyBox = bytes.Clone(s.KeyBox)
 	c.Tombstones = maps.Clone(s.Tombstones)
 	return &c
 }
@@ -327,10 +331,11 @@ func newID() string { return hex.EncodeToString(randomBytes(16)) }
 
 // SyncInfo describes this device's part in sync.
 type SyncInfo struct {
-	On      bool
-	Device  string
-	Name    string
-	Account SyncAccount // empty while signed out
+	On       bool
+	Device   string
+	Name     string
+	Account  SyncAccount // empty while signed out
+	Password bool        // other devices can join with a password of this one
 }
 
 // SyncInfo reports whether sync is on.
@@ -338,7 +343,7 @@ func (v *Vault) SyncInfo() (SyncInfo, error) {
 	var info SyncInfo
 	err := v.Read(func(d *Data) {
 		if d.Sync != nil {
-			info = SyncInfo{On: true, Device: d.Sync.Device, Name: d.Sync.Name}
+			info = SyncInfo{On: true, Device: d.Sync.Device, Name: d.Sync.Name, Password: d.Sync.KeyBox != nil}
 			if d.Sync.Account != nil {
 				info.Account = *d.Sync.Account
 			}
@@ -372,15 +377,15 @@ func (v *Vault) SyncKey(password string) ([]byte, error) {
 	return bytes.Clone(v.data.Sync.Key), nil
 }
 
-// SetSyncAccount remembers the sign-in to the storage; an empty token forgets
-// it.
+// SetSyncAccount remembers the sign-in to the storage; an empty account forgets
+// it. On phones the system keeps the token, so only the address is stored.
 func (v *Vault) SetSyncAccount(a SyncAccount) error {
 	return v.update(func(d *Data) error {
 		if d.Sync == nil {
 			return ErrSyncOff
 		}
 		d.Sync.Account = nil
-		if a.Token != "" {
+		if a != (SyncAccount{}) {
 			d.Sync.Account = &a
 		}
 		return nil

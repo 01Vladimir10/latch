@@ -1,3 +1,92 @@
+export namespace intake {
+	
+	export class Manual {
+	    issuer: string;
+	    account: string;
+	    secret: string;
+	    type: string;
+	    algorithm: string;
+	    digits: number;
+	    period: number;
+	    counter: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Manual(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.issuer = source["issuer"];
+	        this.account = source["account"];
+	        this.secret = source["secret"];
+	        this.type = source["type"];
+	        this.algorithm = source["algorithm"];
+	        this.digits = source["digits"];
+	        this.period = source["period"];
+	        this.counter = source["counter"];
+	    }
+	}
+	export class Preview {
+	    key: string;
+	    issuer: string;
+	    account: string;
+	    type: string;
+	    duplicate: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new Preview(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.key = source["key"];
+	        this.issuer = source["issuer"];
+	        this.account = source["account"];
+	        this.type = source["type"];
+	        this.duplicate = source["duplicate"];
+	    }
+	}
+	export class Result {
+	    found: boolean;
+	    accounts: Preview[];
+	    skipped: number;
+	    batchGot: number;
+	    batchSize: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Result(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.found = source["found"];
+	        this.accounts = this.convertValues(source["accounts"], Preview);
+	        this.skipped = source["skipped"];
+	        this.batchGot = source["batchGot"];
+	        this.batchSize = source["batchSize"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+
+}
+
 export namespace main {
 	
 	export class Account {
@@ -51,6 +140,7 @@ export namespace main {
 	export class Connection {
 	    email: string;
 	    hasData: boolean;
+	    password: boolean;
 	    resumed: boolean;
 	
 	    static createFrom(source: any = {}) {
@@ -61,33 +151,8 @@ export namespace main {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.email = source["email"];
 	        this.hasData = source["hasData"];
+	        this.password = source["password"];
 	        this.resumed = source["resumed"];
-	    }
-	}
-	export class ManualEntry {
-	    issuer: string;
-	    account: string;
-	    secret: string;
-	    type: string;
-	    algorithm: string;
-	    digits: number;
-	    period: number;
-	    counter: number;
-	
-	    static createFrom(source: any = {}) {
-	        return new ManualEntry(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.issuer = source["issuer"];
-	        this.account = source["account"];
-	        this.secret = source["secret"];
-	        this.type = source["type"];
-	        this.algorithm = source["algorithm"];
-	        this.digits = source["digits"];
-	        this.period = source["period"];
-	        this.counter = source["counter"];
 	    }
 	}
 	export class Overview {
@@ -142,64 +207,6 @@ export namespace main {
 	        this.hideAfterCopy = source["hideAfterCopy"];
 	    }
 	}
-	export class Preview {
-	    key: string;
-	    issuer: string;
-	    account: string;
-	    type: string;
-	    duplicate: boolean;
-	
-	    static createFrom(source: any = {}) {
-	        return new Preview(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.key = source["key"];
-	        this.issuer = source["issuer"];
-	        this.account = source["account"];
-	        this.type = source["type"];
-	        this.duplicate = source["duplicate"];
-	    }
-	}
-	export class ScanResult {
-	    found: boolean;
-	    accounts: Preview[];
-	    skipped: number;
-	    batchGot: number;
-	    batchSize: number;
-	
-	    static createFrom(source: any = {}) {
-	        return new ScanResult(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.found = source["found"];
-	        this.accounts = this.convertValues(source["accounts"], Preview);
-	        this.skipped = source["skipped"];
-	        this.batchGot = source["batchGot"];
-	        this.batchSize = source["batchSize"];
-	    }
-	
-		convertValues(a: any, classs: any, asMap: boolean = false): any {
-		    if (!a) {
-		        return a;
-		    }
-		    if (a.slice && a.map) {
-		        return (a as any[]).map(elem => this.convertValues(elem, classs));
-		    } else if ("object" === typeof a) {
-		        if (asMap) {
-		            for (const key of Object.keys(a)) {
-		                a[key] = new classs(a[key]);
-		            }
-		            return a;
-		        }
-		        return new classs(a);
-		    }
-		    return a;
-		}
-	}
 	export class Secret {
 	    key: string;
 	    qr: string;
@@ -232,22 +239,6 @@ export namespace main {
 	        this.version = source["version"];
 	        this.dataDir = source["dataDir"];
 	        this.minPassword = source["minPassword"];
-	    }
-	}
-	export class Strength {
-	    score: number;
-	    ok: boolean;
-	    hint: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new Strength(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.score = source["score"];
-	        this.ok = source["ok"];
-	        this.hint = source["hint"];
 	    }
 	}
 	export class SyncStatus {
@@ -301,6 +292,27 @@ export namespace main {
 		    }
 		    return a;
 		}
+	}
+
+}
+
+export namespace strength {
+	
+	export class Strength {
+	    score: number;
+	    ok: boolean;
+	    hint: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Strength(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.score = source["score"];
+	        this.ok = source["ok"];
+	        this.hint = source["hint"];
+	    }
 	}
 
 }

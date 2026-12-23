@@ -94,12 +94,20 @@ export function JoinSync(arg1) {
   return window['go']['main']['App']['JoinSync'](arg1);
 }
 
+export function JoinWithPassword(arg1) {
+  return window['go']['main']['App']['JoinWithPassword'](arg1);
+}
+
 export function Lock() {
   return window['go']['main']['App']['Lock']();
 }
 
 export function NextCode(arg1) {
   return window['go']['main']['App']['NextCode'](arg1);
+}
+
+export function PairingCode(arg1) {
+  return window['go']['main']['App']['PairingCode'](arg1);
 }
 
 export function PasswordStrength(arg1) {

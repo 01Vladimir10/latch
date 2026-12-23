@@ -74,6 +74,14 @@ func (g *Google) context(ctx context.Context) context.Context {
 // Open continues an earlier sign-in.
 func (g *Google) Open(refreshToken string) *Drive { return &Drive{google: g, refresh: refreshToken} }
 
+// TokenSource returns an access token for the folder. If renew is set, Google
+// has just refused the previous one.
+type TokenSource func(ctx context.Context, renew bool) (string, error)
+
+// OpenWith uses a sign-in that the operating system looks after, as on
+// Android.
+func (g *Google) OpenWith(source TokenSource) *Drive { return &Drive{google: g, source: source} }
+
 // grant turns a token response into a signed-in Drive.
 func (g *Google) grant(ctx context.Context, tok *oauth2.Token) (*Drive, error) {
 	// The consent page lets people untick permissions.
@@ -86,20 +94,28 @@ func (g *Google) grant(ctx context.Context, tok *oauth2.Token) (*Drive, error) {
 	}
 	d := g.Open(tok.RefreshToken)
 	d.token = tok
+	if err := d.Identify(ctx); err != nil {
+		return nil, err
+	}
+	return d, nil
+}
+
+// Identify looks up whose Drive this is and sets Email.
+func (d *Drive) Identify(ctx context.Context) error {
 	var about struct {
 		User struct {
 			Email string `json:"emailAddress"`
 		} `json:"user"`
 	}
-	b, err := d.do(ctx, http.MethodGet, g.api+"/drive/v3/about?fields=user(emailAddress)", "", nil)
+	b, err := d.do(ctx, http.MethodGet, d.google.api+"/drive/v3/about?fields=user(emailAddress)", "", nil)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if err := json.Unmarshal(b, &about); err != nil {
-		return nil, ErrBusy
+		return ErrBusy
 	}
 	d.Email = about.User.Email
-	return d, nil
+	return nil
 }
 
 // tokenError translates failures of the token endpoint.

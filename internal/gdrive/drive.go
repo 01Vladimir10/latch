@@ -26,6 +26,7 @@ type Drive struct {
 
 	google  *Google
 	refresh string
+	source  TokenSource // instead of refresh, if set
 
 	mu    sync.Mutex
 	token *oauth2.Token // short-lived, only ever in memory
@@ -44,6 +45,14 @@ func (d *Drive) access(ctx context.Context, renew bool) (*oauth2.Token, error) {
 	defer d.mu.Unlock()
 	if !renew && d.token.Valid() {
 		return d.token, nil
+	}
+	if d.source != nil {
+		// The system keeps the sign-in and hands out short-lived tokens.
+		access, err := d.source(ctx, renew)
+		if err != nil {
+			return nil, err
+		}
+		return &oauth2.Token{AccessToken: access, TokenType: "Bearer"}, nil
 	}
 	g := d.google
 	tok, err := g.config.TokenSource(g.context(ctx), &oauth2.Token{RefreshToken: d.refresh}).Token()

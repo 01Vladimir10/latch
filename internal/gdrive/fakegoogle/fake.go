@@ -84,6 +84,19 @@ func (s *Server) put(name string, data []byte) *File {
 // ExpireAccess invalidates all access tokens before their time.
 func (s *Server) ExpireAccess() { s.Set(func(s *Server) { clear(s.access) }) }
 
+// Access returns an access token the way Android's sign-in does, or an empty
+// string once the user has withdrawn access.
+func (s *Server) Access() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.Deny {
+		return ""
+	}
+	token := rand.Text()
+	s.access[token] = true
+	return token
+}
+
 // Revoke is the user removing Latch from their Google account.
 func (s *Server) Revoke() { s.Set(func(s *Server) { clear(s.access); clear(s.refresh) }) }
 

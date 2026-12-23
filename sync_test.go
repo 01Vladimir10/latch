@@ -127,18 +127,18 @@ func TestTwoDevices(t *testing.T) {
 	if s := pc.get(); !s.Available || s.On {
 		t.Fatalf("%+v", s)
 	}
-	if err := pc.start(); err == nil {
+	if err := pc.start(testPassword); err == nil {
 		t.Fatal("started without signing in")
 	}
 	c, err := pc.connect(visit)
 	if err != nil || c != (Connection{Email: fakegoogle.Email}) {
 		t.Fatalf("%+v %v", c, err)
 	}
-	pc.must(pc.start())
-	pc.wait("first upload", func() bool { return len(fake.Files()) == 1 && pc.get().LastAt != 0 })
+	pc.must(pc.start(testPassword))
+	pc.wait("first upload", func() bool { return len(fake.Files()) == 2 && pc.get().LastAt != 0 })
 
 	c, err = laptop.connect(visit)
-	if err != nil || !c.HasData {
+	if err != nil || !c.HasData || !c.Password {
 		t.Fatalf("%+v %v", c, err)
 	}
 	if err := laptop.join("abandon " + pc.code()); err == nil {
@@ -177,7 +177,7 @@ func TestTwoDevices(t *testing.T) {
 	pc.mu.Unlock()
 
 	for _, f := range fake.Files() {
-		if !vault.IsAnySyncFile(f.Name) || strings.Contains(string(f.Data), "GitHub") {
+		if !(vault.IsAnySyncFile(f.Name) || vault.IsKeyFile(f.Name)) || strings.Contains(string(f.Data), "GitHub") {
 			t.Errorf("Google can see %s", f.Name)
 		}
 	}
@@ -195,7 +195,7 @@ func TestSyncProblems(t *testing.T) {
 	pc := newDevice(t, server)
 	_, err := pc.connect(visit)
 	pc.must(err)
-	pc.must(pc.start())
+	pc.must(pc.start(testPassword))
 	pc.wait("first upload", func() bool { return pc.get().LastAt != 0 })
 
 	fake.Set(func(s *fakegoogle.Server) { s.Status = 503 })
@@ -228,7 +228,7 @@ func TestSyncProblems(t *testing.T) {
 	// The hidden data was deleted in Google Drive: this device restores it.
 	fake.Empty()
 	pc.must(pc.now())
-	if len(fake.Files()) != 1 {
+	if len(fake.Files()) != 2 { // the accounts and the key for its password
 		t.Errorf("%d files", len(fake.Files()))
 	}
 }
@@ -238,7 +238,7 @@ func TestSyncStopsWhenLocked(t *testing.T) {
 	pc := newDevice(t, server)
 	_, err := pc.connect(visit)
 	pc.must(err)
-	pc.must(pc.start())
+	pc.must(pc.start(testPassword))
 	pc.wait("first upload", func() bool { return pc.get().LastAt != 0 })
 	time.Sleep(syncSettle + 500*time.Millisecond) // the change that turning on was
 
@@ -302,7 +302,7 @@ func TestOnlyLatestSignInCounts(t *testing.T) {
 		t.Error(err)
 	}
 	pc.disconnect()
-	if err := pc.start(); err == nil || pc.get().On {
+	if err := pc.start(testPassword); err == nil || pc.get().On {
 		t.Error("an abandoned sign-in was used")
 	}
 }
@@ -313,7 +313,7 @@ func TestTurnOffWhileStuck(t *testing.T) {
 	pc := newDevice(t, server)
 	_, err := pc.connect(visit)
 	pc.must(err)
-	pc.must(pc.start())
+	pc.must(pc.start(testPassword))
 	pc.wait("first upload", func() bool { return pc.get().LastAt != 0 })
 	reached, release := make(chan struct{}, 9), make(chan struct{})
 	stuck := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached <- struct{}{}; <-release }))
@@ -375,4 +375,44 @@ func TestRecoveryFile(t *testing.T) {
 	if !slices.Contains(strings.Split(text, "\r\n"), code) {
 		t.Error("the code is not on its own line")
 	}
+}
+
+// The master password of one device is enough to connect another.
+func TestJoinWithPassword(t *testing.T) {
+	fake, server := fakeGoogle(t)
+	pc, laptop := newDevice(t, server), newDevice(t, server)
+	pc.add("GitHub")
+	_, err := pc.connect(visit)
+	pc.must(err)
+	pc.must(pc.start(testPassword))
+	pc.wait("first upload", func() bool { return len(fake.Files()) == 2 })
+	_, err = laptop.connect(visit)
+	laptop.must(err)
+	if err := laptop.joinWithPassword("something else entirely"); !errors.Is(err, vault.ErrWrongPassword) || laptop.get().On {
+		t.Fatal(err)
+	}
+	laptop.must(laptop.joinWithPassword(testPassword))
+	if laptop.names() != "GitHub" {
+		t.Error(laptop.names())
+	}
+}
+
+// Devices from before passwords could be used offer theirs when next unlocked.
+func TestOfferPassword(t *testing.T) {
+	fake, server := fakeGoogle(t)
+	pc := newDevice(t, server)
+	pc.offerPassword(testPassword) // sync is off
+	_, err := pc.connect(visit)
+	pc.must(err)
+	pc.must(pc.vault.StartSync("pc"))
+	pc.offerPassword(testPassword)
+	pc.wait("key", func() bool { info, _ := pc.vault.SyncInfo(); return info.Password })
+	_, file, err := pc.vault.KeyFile()
+	pc.must(err)
+	pc.offerPassword("another password altogether") // keeps what is there
+	time.Sleep(50 * time.Millisecond)
+	if _, again, _ := pc.vault.KeyFile(); string(again) != string(file) {
+		t.Error("the key was replaced")
+	}
+	_ = fake
 }

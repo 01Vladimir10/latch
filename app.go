@@ -11,23 +11,22 @@ import (
 	"sync"
 	"time"
 
-	"github.com/trustelem/zxcvbn"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"latch/internal/gdrive"
+	"latch/internal/intake"
 	"latch/internal/otp"
 	"latch/internal/platform"
 	"latch/internal/qr"
+	"latch/internal/strength"
 	"latch/internal/vault"
 )
 
 const (
 	appName     = "Latch"
-	appVersion  = "1.1.1"
+	appVersion  = "1.2.0"
 	windowClass = "LatchWindow"
-
-	minPasswordScore = 3 // zxcvbn: "safely unguessable"
 )
 
 // App is the bridge between the UI and the vault. Every exported method is
@@ -42,12 +41,7 @@ type App struct {
 	mu         sync.Mutex
 	prefs      Prefs
 	quitting   bool
-	previous   uintptr     // window that was active when the shortcut was pressed
-	pending    []candidate // scanned but not yet added
-	batches    map[int32]map[int]bool
-	batch      int32
-	batchLen   int
-	skipped    int
+	previous   uintptr // window that was active when the shortcut was pressed
 	unlockedAt time.Time
 	failures   int
 	retryAt    time.Time
@@ -55,6 +49,7 @@ type App struct {
 	clip       clipState
 
 	unlockMu sync.Mutex // serialises password checks
+	intake   *intake.Intake
 	sync     *cloudSync
 
 	readyOnce sync.Once
@@ -64,11 +59,6 @@ type App struct {
 type clipState struct {
 	token uint32
 	timer *time.Timer
-}
-
-type candidate struct {
-	key  string
-	cred *otp.Credential
 }
 
 // formatError renders errors as "code|message"; the runtime only passes
@@ -105,6 +95,7 @@ func newApp(dataDir string) *App {
 		ready:     make(chan struct{}),
 	}
 	a.prefs = loadPrefs(a.prefsPath)
+	a.intake = intake.New(a.vault)
 	a.sync = newCloudSync(a.vault, newGoogle(), func(event string) { runtime.EventsEmit(a.ctx, event) })
 	return a
 }
@@ -275,42 +266,10 @@ func (a *App) GetState() (State, error) {
 	return s, nil
 }
 
-// Strength rates a prospective master password.
-type Strength struct {
-	Score int    `json:"score"` // 0–4
-	OK    bool   `json:"ok"`
-	Hint  string `json:"hint"`
-}
-
 // PasswordStrength estimates how hard a password is to guess.
-func (a *App) PasswordStrength(password string) Strength {
-	if len(password) > 256 { // the estimator is super-linear
-		return Strength{Score: 4, OK: len(password) <= 1024}
-	}
-	score := zxcvbn.PasswordStrength(password, []string{"latch", "vault", "password", "otp"}).Score
-	s := Strength{Score: score}
-	switch n := len([]rune(password)); {
-	case n < vault.MinPasswordLen:
-		s.Score = min(score, 2)
-		s.Hint = fmt.Sprintf("%d more characters needed", vault.MinPasswordLen-n)
-		if vault.MinPasswordLen-n == 1 {
-			s.Hint = "1 more character needed"
-		}
-	case score < minPasswordScore:
-		s.Hint = "Too easy to guess. Try four or more unrelated words."
-	default:
-		s.OK = true
-		s.Hint = map[int]string{3: "Good password", 4: "Excellent password"}[score]
-	}
-	return s
-}
+func (a *App) PasswordStrength(password string) strength.Strength { return strength.Of(password) }
 
-func (a *App) requireStrong(password string) error {
-	if s := a.PasswordStrength(password); !s.OK {
-		return errors.New("choose a stronger password")
-	}
-	return nil
-}
+func (a *App) requireStrong(password string) error { return strength.Require(password) }
 
 // CreateVault sets up a new vault.
 func (a *App) CreateVault(password string) error {
@@ -334,6 +293,7 @@ func (a *App) Unlock(password string) error {
 			return err
 		}
 		a.sync.begin()
+		a.sync.offerPassword(password)
 		a.applyCapturePolicy()
 		return nil
 	})
@@ -599,236 +559,75 @@ func (a *App) RevealSecret(id, password string) (Secret, error) {
 
 // ---- adding accounts ----
 
-// ManualEntry is the "enter a setup key" form.
-type ManualEntry struct {
-	Issuer    string `json:"issuer"`
-	Account   string `json:"account"`
-	Secret    string `json:"secret"`
-	Type      string `json:"type"`
-	Algorithm string `json:"algorithm"`
-	Digits    int    `json:"digits"`
-	Period    int    `json:"period"`
-	Counter   uint64 `json:"counter"`
-}
-
 // AddManual adds an account from a typed setup key and returns its ID.
-func (a *App) AddManual(m ManualEntry) (string, error) {
-	secret, err := otp.DecodeSecret(m.Secret)
-	if err != nil {
-		return "", err
-	}
-	defer clear(secret)
-	c := &otp.Credential{
-		Type: otp.Type(m.Type), Issuer: m.Issuer, Account: m.Account, Secret: secret,
-		Algorithm: otp.Algorithm(m.Algorithm), Digits: m.Digits, Period: m.Period, Counter: m.Counter,
-	}
-	if c.Type == otp.HOTP {
-		c.Period = 0
-	} else {
-		c.Counter = 0
-	}
-	if err := c.Validate(); err != nil {
-		return "", err
-	}
-	if a.vault.HasCredential(c) {
-		return "", errors.New("you already have an account with this setup key")
-	}
-	ids, err := a.vault.Add(vault.NewEntry{Credential: c, Details: vault.Details{Issuer: m.Issuer, Account: m.Account}})
-	if err != nil {
-		return "", err
-	}
-	return ids[0], nil
-}
-
-// Preview describes a scanned account before it is added.
-type Preview struct {
-	Key       string `json:"key"`
-	Issuer    string `json:"issuer"`
-	Account   string `json:"account"`
-	Type      string `json:"type"`
-	Duplicate bool   `json:"duplicate"`
-}
-
-// ScanResult is everything scanned since the dialog was opened.
-type ScanResult struct {
-	Found     bool      `json:"found"` // whether this particular scan contained setup codes
-	Accounts  []Preview `json:"accounts"`
-	Skipped   int       `json:"skipped"`
-	BatchGot  int       `json:"batchGot"` // Google Authenticator exports span several codes
-	BatchSize int       `json:"batchSize"`
-}
+func (a *App) AddManual(m intake.Manual) (string, error) { return a.intake.AddManual(m) }
 
 // ScanText accepts pasted setup links, one per line.
-func (a *App) ScanText(text string) (ScanResult, error) {
+func (a *App) ScanText(text string) (intake.Result, error) {
 	if len(text) > 1<<20 {
-		return ScanResult{}, errors.New("that is too much text")
+		return intake.Result{}, errors.New("that is too much text")
 	}
 	return a.ingest(strings.Fields(strings.ReplaceAll(text, "\x00", "")), true)
 }
 
 // ScanImage looks for setup codes in a base64-encoded image file.
-func (a *App) ScanImage(b64 string) (ScanResult, error) {
+func (a *App) ScanImage(b64 string) (intake.Result, error) {
 	img, err := base64.StdEncoding.DecodeString(b64)
 	if err != nil {
-		return ScanResult{}, qr.ErrImage
+		return intake.Result{}, qr.ErrImage
 	}
 	texts, err := qr.DecodeImage(img)
 	if err != nil {
-		return ScanResult{}, err
+		return intake.Result{}, err
 	}
 	if len(texts) == 0 {
-		return ScanResult{}, errors.New("no QR code found in that image")
+		return intake.Result{}, errors.New("no QR code found in that image")
 	}
 	return a.ingest(texts, true)
 }
 
 // ScanFrame looks for setup codes in a camera frame. Finding none is normal.
-func (a *App) ScanFrame(b64 string) (ScanResult, error) {
+func (a *App) ScanFrame(b64 string) (intake.Result, error) {
 	img, err := base64.StdEncoding.DecodeString(b64)
 	if err != nil {
-		return ScanResult{}, qr.ErrImage
+		return intake.Result{}, qr.ErrImage
 	}
 	texts, err := qr.DecodeFrame(img)
 	if err != nil {
-		return ScanResult{}, err
+		return intake.Result{}, err
 	}
 	return a.ingest(texts, false)
 }
 
 // ScanScreen looks for setup codes on all monitors. The picture never leaves
 // memory and is discarded right after.
-func (a *App) ScanScreen() (ScanResult, error) {
+func (a *App) ScanScreen() (intake.Result, error) {
 	if !a.vault.Unlocked() {
-		return ScanResult{}, vault.ErrLocked
+		return intake.Result{}, vault.ErrLocked
 	}
 	img, err := platform.CaptureScreens(platform.FindWindow(windowClass))
 	a.applyCapturePolicy()
 	if err != nil {
-		return ScanResult{}, err
+		return intake.Result{}, err
 	}
 	texts := qr.Decode(img)
 	if len(texts) == 0 {
-		return ScanResult{}, errors.New("no QR code found on your screen — make sure it is fully visible")
+		return intake.Result{}, errors.New("no QR code found on your screen — make sure it is fully visible")
 	}
 	return a.ingest(texts, true)
 }
 
-func (a *App) ingest(texts []string, strict bool) (ScanResult, error) {
-	if !a.vault.Unlocked() {
-		return ScanResult{}, vault.ErrLocked
-	}
-	var creds []*otp.Credential
-	var firstErr error
-	found := false
-	a.mu.Lock()
-	for _, t := range texts {
-		if otp.IsMigrationURI(t) {
-			b, err := otp.ParseMigrationURI(t)
-			if err != nil {
-				firstErr = errors.Join(firstErr, err)
-				continue
-			}
-			found = true
-			if a.batches == nil {
-				a.batches = map[int32]map[int]bool{}
-			}
-			if a.batches[b.ID] == nil {
-				a.batches[b.ID] = map[int]bool{}
-			}
-			if !a.batches[b.ID][b.Index] {
-				a.batches[b.ID][b.Index] = true
-				a.skipped += b.Skipped
-			}
-			a.batch, a.batchLen = b.ID, b.Size
-			creds = append(creds, b.Credentials...)
-			continue
-		}
-		c, err := otp.ParseURI(t)
-		if err != nil {
-			if firstErr == nil {
-				firstErr = err
-			}
-			continue
-		}
-		found = true
-		creds = append(creds, c)
-	}
-	for _, c := range creds {
-		dup := false
-		for _, p := range a.pending {
-			if p.cred.URI() == c.URI() {
-				dup = true
-				break
-			}
-		}
-		if !dup && len(a.pending) < 5000 {
-			a.pending = append(a.pending, candidate{key: fmt.Sprint(len(a.pending)), cred: c})
-		}
-	}
-	pending := append([]candidate(nil), a.pending...)
-	res := ScanResult{Found: found, Accounts: []Preview{}, Skipped: a.skipped, BatchGot: len(a.batches[a.batch]), BatchSize: a.batchLen}
-	a.mu.Unlock()
-	if !a.vault.Unlocked() { // locked while we were decoding
-		a.discardPending()
-		return ScanResult{}, vault.ErrLocked
-	}
-
-	if !found && strict {
-		if firstErr == nil {
-			firstErr = otp.ErrNotOTP
-		}
-		return ScanResult{}, firstErr
-	}
-	for _, p := range pending {
-		res.Accounts = append(res.Accounts, Preview{
-			Key: p.key, Issuer: p.cred.Issuer, Account: p.cred.Account, Type: string(p.cred.Type),
-			Duplicate: a.vault.HasCredential(p.cred),
-		})
-	}
-	return res, nil
+func (a *App) ingest(texts []string, strict bool) (intake.Result, error) {
+	return a.intake.Ingest(texts, strict)
 }
 
 // AddScanned adds the chosen scanned accounts and returns their IDs.
-func (a *App) AddScanned(keys []string) ([]string, error) {
-	chosen := map[string]bool{}
-	for _, k := range keys {
-		chosen[k] = true
-	}
-	var items []vault.NewEntry
-	a.mu.Lock()
-	for _, p := range a.pending {
-		if !chosen[p.key] {
-			continue
-		}
-		d := vault.Details{Issuer: p.cred.Issuer, Account: p.cred.Account}
-		if strings.TrimSpace(d.Issuer+d.Account) == "" {
-			d.Issuer = "Unnamed account"
-		}
-		items = append(items, vault.NewEntry{Credential: p.cred, Details: d})
-	}
-	a.mu.Unlock()
-	if len(items) == 0 {
-		return nil, errors.New("choose at least one account")
-	}
-	ids, err := a.vault.Add(items...)
-	if err != nil {
-		return nil, err
-	}
-	a.discardPending()
-	return ids, nil
-}
+func (a *App) AddScanned(keys []string) ([]string, error) { return a.intake.Add(keys) }
 
 // DiscardScanned forgets everything scanned so far.
 func (a *App) DiscardScanned() { a.discardPending() }
 
-func (a *App) discardPending() {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	for _, p := range a.pending {
-		clear(p.cred.Secret)
-	}
-	a.pending, a.batches, a.batch, a.batchLen, a.skipped = nil, nil, 0, 0, 0
-}
+func (a *App) discardPending() { a.intake.Discard() }
 
 // ---- backups ----
 

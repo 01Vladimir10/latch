@@ -71,6 +71,10 @@ type kdfParams struct {
 // recommended profile (64 MiB, t=3, p=4).
 var defaultKDF = kdfParams{Time: 3, Memory: 256 * 1024, Threads: 4}
 
+// secretKDF is for vaults locked with a random 256-bit secret instead of a
+// password. Guessing that is hopeless however fast each attempt is.
+var secretKDF = kdfParams{Time: 1, Memory: 64, Threads: 1}
+
 // ok bounds parameters read from disk so that a malicious file cannot make us
 // allocate unbounded memory or spin forever.
 func (p kdfParams) ok() bool {

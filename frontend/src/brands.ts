@@ -13,7 +13,7 @@ const microsoft: Brand = {
 };
 
 // Longer, more specific names must come before the names they contain.
-const table: Match[] = [
+export const table: Match[] = [
   ['github', si.siGithub],
   ['gitlab', si.siGitlab],
   ['bitbucket', si.siBitbucket],

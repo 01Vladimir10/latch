@@ -67,6 +67,15 @@ func load(b []byte) (image.Image, error) {
 	return img, nil
 }
 
+// DecodeLuma finds QR codes in one camera frame, given as 8-bit brightness
+// values. Frames come many times a second, so this makes a single attempt.
+func DecodeLuma(pix []byte, width, height, stride int) []string {
+	if width <= 0 || height <= 0 || width > 8192 || height > 8192 || stride < width || len(pix) < stride*(height-1)+width {
+		return nil
+	}
+	return scan(&image.Gray{Pix: pix, Stride: stride, Rect: image.Rect(0, 0, width, height)})
+}
+
 // Decode finds all QR codes in img, trying progressively harder.
 func Decode(img image.Image) []string {
 	gray := toGray(img)

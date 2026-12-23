@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"os"
 	"path/filepath"
@@ -13,6 +14,8 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"latch/internal/gdrive"
+	"latch/internal/pairing"
+	"latch/internal/qr"
 	"latch/internal/syncer"
 	"latch/internal/vault"
 	"latch/internal/words"
@@ -262,9 +265,10 @@ func cause(err error) error {
 
 // Connection is the result of signing in to Google.
 type Connection struct {
-	Email   string `json:"email"`
-	HasData bool   `json:"hasData"` // another device already syncs there
-	Resumed bool   `json:"resumed"` // sync was on and continues
+	Email    string `json:"email"`
+	HasData  bool   `json:"hasData"`  // another device already syncs there
+	Password bool   `json:"password"` // and can be joined with its master password
+	Resumed  bool   `json:"resumed"`  // sync was on and continues
 }
 
 // connect signs in to Google. If sync is already on it continues; otherwise
@@ -316,6 +320,7 @@ func (s *cloudSync) connect(open func(string) error) (Connection, error) {
 		return Connection{}, err
 	}
 	c.HasData = slices.ContainsFunc(names, vault.IsAnySyncFile)
+	c.Password = slices.ContainsFunc(names, vault.IsKeyFile)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if ctx.Err() != nil || attempt != s.attempts {
@@ -364,8 +369,16 @@ func deviceName() string {
 	return name
 }
 
+// offerPassword lets other devices join with the master password, if they
+// can't already. The password is only at hand right after unlocking.
+func (s *cloudSync) offerPassword(password string) {
+	if info, err := s.vault.SyncInfo(); err == nil && info.On && !info.Password {
+		go func() { _ = s.vault.SetSyncPassword(password) }() // tried again next time
+	}
+}
+
 // start turns sync on with a new key. The caller has checked the password.
-func (s *cloudSync) start() error {
+func (s *cloudSync) start(password string) error {
 	session, err := s.current()
 	if err != nil {
 		return err
@@ -377,6 +390,9 @@ func (s *cloudSync) start() error {
 	if err := s.vault.StartSync(deviceName()); err != nil {
 		return err
 	}
+	if err := s.vault.SetSyncPassword(password); err != nil {
+		return err
+	}
 	if err := s.adopt(drive); err != nil {
 		return err
 	}
@@ -386,11 +402,18 @@ func (s *cloudSync) start() error {
 
 // join connects this device to the others, using their recovery code.
 func (s *cloudSync) join(code string) error {
-	key, err := words.Decode(code)
-	if err != nil {
-		return err
-	}
-	defer clear(key)
+	return s.joinWith(func(context.Context, syncer.Store) ([]byte, error) { return words.Decode(code) })
+}
+
+// joinWithPassword connects this device to the others, using the password of
+// any of them.
+func (s *cloudSync) joinWithPassword(password string) error {
+	return s.joinWith(func(ctx context.Context, store syncer.Store) ([]byte, error) {
+		return syncer.FindKey(ctx, store, password)
+	})
+}
+
+func (s *cloudSync) joinWith(find func(context.Context, syncer.Store) ([]byte, error)) error {
 	session, err := s.current()
 	if err != nil {
 		return err
@@ -403,6 +426,11 @@ func (s *cloudSync) join(code string) error {
 	defer s.round.Unlock()
 	ctx, cancel := context.WithTimeout(session, syncTimeout)
 	defer cancel()
+	key, err := find(ctx, drive)
+	if err != nil {
+		return cause(err)
+	}
+	defer clear(key)
 	res, err := syncer.Join(ctx, s.vault, drive, key, deviceName())
 	info, infoErr := s.vault.SyncInfo()
 	if infoErr != nil {
@@ -465,10 +493,16 @@ func (a *App) StartSync(password string) ([]string, error) {
 	if err := a.guard(func() error { return a.vault.VerifyPassword(password) }); err != nil {
 		return nil, err
 	}
-	if err := a.sync.start(); err != nil {
+	if err := a.sync.start(password); err != nil {
 		return nil, err
 	}
 	return a.RecoveryCode(password)
+}
+
+// JoinWithPassword connects this device to the others with the master password
+// of any of them.
+func (a *App) JoinWithPassword(password string) error {
+	return a.guard(func() error { return a.sync.joinWithPassword(password) })
 }
 
 // JoinSync connects this device to the others.
@@ -482,6 +516,29 @@ func (a *App) RecoveryCode(password string) ([]string, error) {
 	}
 	defer clear(key)
 	return words.Encode(key)
+}
+
+// PairingCode returns a QR code that adds a phone, as a data: URL. It holds the
+// same key as the recovery code.
+func (a *App) PairingCode(password string) (string, error) {
+	var key []byte
+	if err := a.guard(func() (err error) { key, err = a.vault.SyncKey(password); return err }); err != nil {
+		return "", err
+	}
+	defer clear(key)
+	info, err := a.vault.SyncInfo()
+	if err != nil {
+		return "", err
+	}
+	text, err := pairing.Encode(key, info.Account.Email)
+	if err != nil {
+		return "", err
+	}
+	img, err := qr.Encode(text, 6)
+	if err != nil {
+		return "", errors.New("the QR code could not be created")
+	}
+	return "data:image/png;base64," + base64.StdEncoding.EncodeToString(img), nil
 }
 
 // CopyRecoveryCode puts a recovery code on the clipboard, treated like any

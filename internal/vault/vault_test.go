@@ -24,7 +24,7 @@ var testKDF = kdfParams{Time: 1, Memory: 64, Threads: 1}
 func newVault(t *testing.T) *Vault {
 	t.Helper()
 	v := New(filepath.Join(t.TempDir(), "data", "vault.latch"))
-	v.kdf = testKDF
+	v.kdf, v.syncKDF = testKDF, testKDF
 	if err := v.Create(pw); err != nil {
 		t.Fatal(err)
 	}
@@ -34,7 +34,7 @@ func newVault(t *testing.T) *Vault {
 func reopen(t *testing.T, v *Vault, password string) *Vault {
 	t.Helper()
 	n := New(v.path)
-	n.kdf = testKDF
+	n.kdf, n.syncKDF = testKDF, testKDF
 	if err := n.Unlock(password); err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +143,7 @@ func TestWrongPassword(t *testing.T) {
 
 func TestPasswordNormalisation(t *testing.T) {
 	v := New(filepath.Join(t.TempDir(), "vault.latch"))
-	v.kdf = testKDF
+	v.kdf, v.syncKDF = testKDF, testKDF
 	must(t, v.Create("contrase\u00f1a segura")) // precomposed ñ
 	v.Lock()
 	must(t, v.Unlock("contrasen\u0303a segura")) // n + combining tilde
@@ -151,7 +151,7 @@ func TestPasswordNormalisation(t *testing.T) {
 
 func TestCreateRules(t *testing.T) {
 	v := New(filepath.Join(t.TempDir(), "vault.latch"))
-	v.kdf = testKDF
+	v.kdf, v.syncKDF = testKDF, testKDF
 	if v.Create("short") == nil {
 		t.Error("short password accepted")
 	}

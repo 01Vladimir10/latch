@@ -17,3 +17,12 @@
 
 # Google OAuth client, embedded at build time
 /google-client.json
+
+# Android
+android/.gradle/
+android/.kotlin/
+android/build/
+android/app/build/
+android/app/libs/
+android/local.properties
+android/signing/

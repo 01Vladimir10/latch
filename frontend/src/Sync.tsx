@@ -5,7 +5,7 @@ import { PasswordInput } from './Gate';
 import { Button } from './ui';
 import { agoExact, useNow } from './util';
 
-type View = 'home' | 'waiting' | 'start' | 'join' | 'words' | 'ask' | 'off';
+type View = 'home' | 'waiting' | 'start' | 'password' | 'join' | 'words' | 'ask' | 'phone' | 'code' | 'off';
 
 /** The Sync page in settings. */
 export function Sync({
@@ -23,6 +23,7 @@ export function Sync({
   const [google, setGoogle] = useState<Connection>();
   const [words, setWords] = useState<string[]>([]);
   const [first, setFirst] = useState(false); // the code was just made
+  const [code, setCode] = useState(''); // the QR code for a phone
   const [error, setError] = useState('');
 
   // Leaving the page abandons a sign-in that was not used.
@@ -31,6 +32,7 @@ export function Sync({
   const home = () => {
     setView('home');
     setWords([]);
+    setCode('');
     setError('');
     refresh();
   };
@@ -45,11 +47,17 @@ export function Sync({
         return home();
       }
       setGoogle(c);
-      setView(c.hasData ? 'join' : 'start');
+      setView(c.password ? 'password' : c.hasData ? 'join' : 'start');
     } catch (e) {
       setView('home');
       if (!(e instanceof ApiError && e.code === 'cancelled')) setError(errorText(e));
     }
+  };
+
+  const joined = async () => {
+    notify('Sync is on');
+    home();
+    await reload();
   };
 
   const abandon = () => {
@@ -95,13 +103,31 @@ export function Sync({
         >
           {google?.hasData && (
             <p>
-              Without the old code, the accounts already in Google Drive can’t be opened here. Latch will start a new,
+              Without the old code or master password, the accounts already in Google Drive can’t be opened here. Latch will start a new,
               separate set with a new code. Devices that use the old code keep working but won’t sync with this one.
             </p>
           )}
           <p>
-            Signed in as <strong>{google?.email}</strong>. Next you’ll get a recovery code: 24 words that open your synced
-            accounts on another device. You can copy it or save it as a file.
+            Signed in as <strong>{google?.email}</strong>. Your master password also opens these accounts on your other
+            devices. Next you’ll get a recovery code in case you forget it.
+          </p>
+        </PasswordForm>
+      );
+    case 'password':
+      return (
+        <PasswordForm
+          heading="Get your synced accounts"
+          action="Get my accounts"
+          other={{ text: 'Use the recovery code', onClick: () => setView('join') }}
+          onCancel={abandon}
+          onSubmit={async (password) => {
+            await api.JoinWithPassword(password);
+            await joined();
+          }}
+        >
+          <p>
+            <strong>{google?.email}</strong> already has synced accounts. Enter the master password of a device that uses
+            them. Accounts from both sides are combined.
           </p>
         </PasswordForm>
       );
@@ -111,11 +137,7 @@ export function Sync({
           email={google?.email ?? ''}
           onCancel={abandon}
           onFresh={() => setView('start')}
-          onDone={async () => {
-            notify('Sync is on');
-            home();
-            await reload();
-          }}
+          onDone={joined}
         />
       );
     case 'words':
@@ -131,6 +153,32 @@ export function Sync({
           <p>Anyone who has these words and can open your Google Drive can read all your accounts.</p>
         </PasswordForm>
       );
+    case 'phone':
+      return (
+        <PasswordForm
+          heading="Add a phone"
+          action="Show QR code"
+          onCancel={home}
+          onSubmit={async (password) => {
+            setCode(await api.PairingCode(password));
+            setView('code');
+          }}
+        >
+          <ol className="points numbered">
+            <li>Install Latch on your Android phone.</li>
+            <li>
+              Tap <strong>Continue with Google</strong> and choose <strong>{sync.email}</strong>.
+            </li>
+            <li>Type your master password on the phone.</li>
+          </ol>
+          <p>
+            Don’t want to type it there? Show a QR code to scan instead. It opens all your accounts, so make sure nobody
+            else can see your screen.
+          </p>
+        </PasswordForm>
+      );
+    case 'code':
+      return <PhoneCode code={code} devices={sync.devices.map((d) => d.id)} email={sync.email} onDone={home} />;
     case 'off':
       return (
         <TurnOff
@@ -153,7 +201,7 @@ export function Sync({
         </p>
         <ul className="points">
           <li>
-            <KeyRound size={16} aria-hidden /> Only a 24-word recovery code opens it. Google doesn’t have it.
+            <KeyRound size={16} aria-hidden /> Only your master password or recovery code opens them. Google has neither.
           </li>
           <li>
             <Cloud size={16} aria-hidden /> Latch uses a hidden folder of its own and can’t see your files.
@@ -261,6 +309,13 @@ function Status({
       </div>
       <div className="setting">
         <div className="setting-text">
+          <span>Add a phone</span>
+          <p>Get the same codes in Latch for Android.</p>
+        </div>
+        <Button onClick={() => go('phone')}>Add…</Button>
+      </div>
+      <div className="setting">
+        <div className="setting-text">
           <span>Recovery code</span>
           <p>The 24 words you need to add a device or to start over after losing one.</p>
         </div>
@@ -281,6 +336,7 @@ function PasswordForm({
   heading,
   action,
   cancel = 'Cancel',
+  other,
   children,
   onSubmit,
   onCancel,
@@ -288,6 +344,7 @@ function PasswordForm({
   heading: string;
   action: string;
   cancel?: string;
+  other?: { text: string; onClick: () => void };
   children: ReactNode;
   onSubmit: (password: string) => Promise<void>;
   onCancel: () => void;
@@ -321,6 +378,11 @@ function PasswordForm({
         autoFocus
       />
       <footer className="modal-foot">
+        {other && (
+          <Button variant="ghost" onClick={other.onClick}>
+            {other.text}
+          </Button>
+        )}
         <span className="spacer" />
         <Button onClick={onCancel}>{cancel}</Button>
         <Button type="submit" variant="primary" disabled={!password} busy={busy}>
@@ -473,6 +535,65 @@ function Words({
         <Button variant={kept ? 'primary' : 'ghost'} onClick={onDone}>
           {kept ? 'Done' : 'Skip for now'}
         </Button>
+      </footer>
+    </div>
+  );
+}
+
+/** The pairing QR code. It goes away by itself, because it opens everything. */
+function PhoneCode({
+  code,
+  devices,
+  email,
+  onDone,
+}: {
+  code: string;
+  devices: string[];
+  email: string;
+  onDone: () => void;
+}) {
+  const known = useRef(devices);
+  const [until] = useState(() => Date.now() + 3 * 60_000);
+  const left = Math.max(0, Math.ceil((until - useNow()) / 1000));
+  const joined = devices.some((d) => !known.current.includes(d));
+  const done = useRef(onDone);
+  done.current = onDone;
+  useEffect(() => {
+    if (left === 0) done.current();
+  }, [left]);
+  // Look for the phone while waiting, instead of every five minutes.
+  useEffect(() => {
+    if (joined) return;
+    const timer = window.setInterval(() => void api.SyncNow().catch(() => {}), 4000);
+    return () => window.clearInterval(timer);
+  }, [joined]);
+  if (joined)
+    return (
+      <div className="settings-form" role="status">
+        <h3>Your phone is connected</h3>
+        <p>It has all your accounts now. Changes on either side reach the other by themselves.</p>
+        <footer className="modal-foot">
+          <span className="spacer" />
+          <Button variant="primary" onClick={onDone}>
+            Done
+          </Button>
+        </footer>
+      </div>
+    );
+  return (
+    <div className="settings-form">
+      <h3>Scan this with your phone</h3>
+      <p>
+        On your phone, continue with Google as <strong>{email}</strong>, then choose{' '}
+        <strong>Open them another way</strong> and <strong>Scan a QR code</strong>.
+      </p>
+      <img className="pair-code" src={code} alt="QR code that connects a phone" />
+      <footer className="modal-foot">
+        <span className="muted">
+          Hides in {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}
+        </span>
+        <span className="spacer" />
+        <Button onClick={onDone}>Done</Button>
       </footer>
     </div>
   );
