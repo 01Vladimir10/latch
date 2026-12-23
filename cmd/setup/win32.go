@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -19,6 +20,8 @@ var (
 	procTaskDialog       = windows.NewLazySystemDLL("comctl32.dll").NewProc("TaskDialogIndirect")
 	procMessageBox       = windows.NewLazySystemDLL("user32.dll").NewProc("MessageBoxW")
 	procLoadImage        = windows.NewLazySystemDLL("user32.dll").NewProc("LoadImageW")
+	procFindWindowEx     = windows.NewLazySystemDLL("user32.dll").NewProc("FindWindowExW")
+	procPostMessage      = windows.NewLazySystemDLL("user32.dll").NewProc("PostMessageW")
 	procGetModuleHandle  = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetModuleHandleW")
 )
 
@@ -109,6 +112,18 @@ func taskDialog(heading, text, action string, idAction, idDefault int) (int, err
 		return 0, fmt.Errorf("could not show a window (0x%x)", uint32(hr))
 	}
 	return int(chosen), nil
+}
+
+// nextWindow finds the top-level window of a class that follows after.
+func nextWindow(class string, after uintptr) uintptr {
+	h, _, _ := procFindWindowEx.Call(0, after, uintptr(unsafe.Pointer(utf16(class))), 0)
+	return h
+}
+
+func closeWindow(h uintptr) {
+	const wmClose = 0x10
+	procPostMessage.Call(h, wmClose, 0, 0)
+	time.Sleep(300 * time.Millisecond)
 }
 
 type comObject struct{ vtbl *[32]uintptr }

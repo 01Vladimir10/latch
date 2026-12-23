@@ -28,10 +28,50 @@ func FindWindow(class string) uintptr {
 // Activate brings a window to the foreground.
 func Activate(hwnd uintptr) { procSetForegroundWindow.Call(hwnd) }
 
-// IsForeground reports whether hwnd is the active window.
-func IsForeground(hwnd uintptr) bool {
+// Foreground returns the active window. Windows may keep reporting a window
+// that has just been hidden.
+func Foreground() uintptr {
 	r, _, _ := procGetForegroundWindow.Call()
-	return hwnd != 0 && r == hwnd
+	return r
+}
+
+// IsForeground reports whether hwnd is the active window and on screen.
+func IsForeground(hwnd uintptr) bool { return onScreen(hwnd) && Foreground() == hwnd }
+
+func onScreen(hwnd uintptr) bool {
+	if hwnd == 0 {
+		return false
+	}
+	visible, _, _ := procIsWindowVisible.Call(hwnd)
+	iconic, _, _ := procIsIconic.Call(hwnd)
+	const dwmwaCloaked = 14 // on another virtual desktop, or a suspended store app
+	var cloaked uint32
+	procDwmGetWindowAttribute.Call(hwnd, dwmwaCloaked, uintptr(unsafe.Pointer(&cloaked)), unsafe.Sizeof(cloaked))
+	return visible != 0 && iconic == 0 && cloaked == 0
+}
+
+// HandBack passes the keyboard from self to previous or, if that is gone, to
+// the next window below. Call it before hiding self: Windows does not reliably
+// do this by itself, which would leave the user typing into nothing.
+func HandBack(self, previous uintptr) {
+	if Foreground() != self {
+		return
+	}
+	if previous != self && onScreen(previous) {
+		Activate(previous)
+		return
+	}
+	const next, exStyle, toolWindow, noActivate = 2, ^uintptr(19), 0x80, 0x08000000 // GW_HWNDNEXT, GWL_EXSTYLE (-20)
+	for h, _, _ := procGetWindow.Call(self, next); h != 0; h, _, _ = procGetWindow.Call(h, next) {
+		style, _, _ := procGetWindowLong.Call(h, exStyle)
+		titled, _, _ := procGetWindowTextLength.Call(h)
+		if titled != 0 && style&(toolWindow|noActivate) == 0 && onScreen(h) {
+			Activate(h)
+			return
+		}
+	}
+	desktop, _, _ := procGetShellWindow.Call()
+	Activate(desktop)
 }
 
 const (

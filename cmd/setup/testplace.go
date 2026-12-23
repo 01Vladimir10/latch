@@ -16,5 +16,6 @@ func testPlace(root string) place {
 		webCache:     filepath.Join(root, "Local", "Latch", "WebView"),
 		vault:        filepath.Join(root, "Roaming", "Latch"),
 		temp:         root,
+		shellClass:   "LatchSetupTestShell",
 	}
 }

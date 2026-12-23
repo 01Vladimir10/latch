@@ -38,7 +38,7 @@ func install(p place, app, uninstaller []byte, version string) error {
 	}
 	defer os.Remove(newUninstaller)
 
-	if err := stop(p.app()); err != nil {
+	if err := stop(p); err != nil {
 		return err
 	}
 	if err := retry(func() error { return os.Rename(newApp, p.app()) }); err != nil {
@@ -59,7 +59,7 @@ func install(p place, app, uninstaller []byte, version string) error {
 // uninstall removes what install and the app created, except the vault. Files
 // it does not know are left alone.
 func uninstall(p place) error {
-	if err := stop(p.app()); err != nil {
+	if err := stop(p); err != nil {
 		return err
 	}
 	if err := retry(func() error { return remove(p.app()) }); err != nil {
@@ -125,9 +125,22 @@ func retry(f func() error) error {
 	return err
 }
 
-// stop ends running copies of exe. The app saves every change immediately, so
-// this cannot lose data.
-func stop(exe string) error {
+// stop ends every running Latch. That includes copies started from elsewhere:
+// only one can run at a time, so the installed one could not open otherwise.
+// The app saves every change immediately, so this cannot lose data.
+func stop(p place) error {
+	failed := func(err error) error {
+		return fmt.Errorf("Latch is running and could not be closed. Quit it from the tray icon and try again: %w", err)
+	}
+	for h := nextWindow(p.shellClass, 0); h != 0; h = nextWindow(p.shellClass, 0) {
+		var pid uint32
+		windows.GetWindowThreadProcessId(windows.HWND(h), &pid)
+		closeWindow(h) // removes the tray icon
+		if err := stopProcess(pid, nil); err != nil {
+			return failed(err)
+		}
+	}
+	exe := p.app()
 	want, err := os.Stat(exe)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -145,26 +158,34 @@ func stop(exe string) error {
 			continue
 		}
 		if err := stopProcess(entry.ProcessID, want); err != nil {
-			return fmt.Errorf("Latch is running and could not be closed. Quit it from the tray icon and try again: %w", err)
+			return failed(err)
 		}
 	}
 	return nil
 }
 
+// stopProcess ends a process, if it runs the file want (nil means any).
 func stopProcess(pid uint32, want os.FileInfo) error {
 	const access = windows.PROCESS_QUERY_LIMITED_INFORMATION | windows.PROCESS_TERMINATE | windows.SYNCHRONIZE
 	h, err := windows.OpenProcess(access, false, pid)
-	if err != nil {
-		return nil // already gone, or another user's
+	if errors.Is(err, windows.ERROR_INVALID_PARAMETER) {
+		return nil // already gone
+	} else if err != nil {
+		if want == nil {
+			return err
+		}
+		return nil // another user's
 	}
 	defer windows.CloseHandle(h)
-	buf := make([]uint16, windows.MAX_LONG_PATH)
-	n := uint32(len(buf))
-	if err := windows.QueryFullProcessImageName(h, 0, &buf[0], &n); err != nil {
-		return nil
-	}
-	if got, err := os.Stat(windows.UTF16ToString(buf[:n])); err != nil || !os.SameFile(got, want) {
-		return nil // a different copy, such as a development build
+	if want != nil {
+		buf := make([]uint16, windows.MAX_LONG_PATH)
+		n := uint32(len(buf))
+		if err := windows.QueryFullProcessImageName(h, 0, &buf[0], &n); err != nil {
+			return nil
+		}
+		if got, err := os.Stat(windows.UTF16ToString(buf[:n])); err != nil || !os.SameFile(got, want) {
+			return nil // an unrelated program with the same name
+		}
 	}
 	if err := windows.TerminateProcess(h, 0); err != nil {
 		return err

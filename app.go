@@ -23,7 +23,7 @@ import (
 
 const (
 	appName     = "Latch"
-	appVersion  = "1.0.0"
+	appVersion  = "1.0.1"
 	windowClass = "LatchWindow"
 
 	minPasswordScore = 3 // zxcvbn: "safely unguessable"
@@ -41,6 +41,7 @@ type App struct {
 	mu         sync.Mutex
 	prefs      Prefs
 	quitting   bool
+	previous   uintptr     // window that was active when the shortcut was pressed
 	pending    []candidate // scanned but not yet added
 	batches    map[int32]map[int]bool
 	batch      int32
@@ -145,12 +146,12 @@ func (a *App) shutdown(context.Context) {
 	}
 }
 
-func (a *App) beforeClose(ctx context.Context) (prevent bool) {
+func (a *App) beforeClose(context.Context) (prevent bool) {
 	a.mu.Lock()
 	hide := a.prefs.KeepInTray && !a.quitting
 	a.mu.Unlock()
 	if hide {
-		runtime.WindowHide(ctx)
+		a.HideWindow()
 	}
 	return hide
 }
@@ -165,6 +166,13 @@ func (a *App) quit() {
 func (a *App) onSecondInstance(options.SecondInstanceData) { a.show(false) }
 
 func (a *App) show(summoned bool) {
+	previous := uintptr(0)
+	if summoned {
+		previous = platform.Foreground()
+	}
+	a.mu.Lock()
+	a.previous = previous
+	a.mu.Unlock()
 	runtime.WindowUnminimise(a.ctx)
 	runtime.WindowShow(a.ctx)
 	platform.Activate(platform.FindWindow(windowClass))
@@ -173,7 +181,7 @@ func (a *App) show(summoned bool) {
 
 func (a *App) toggle() {
 	if platform.IsForeground(platform.FindWindow(windowClass)) {
-		runtime.WindowHide(a.ctx)
+		a.HideWindow()
 		return
 	}
 	a.show(true)
@@ -216,7 +224,13 @@ func (a *App) markUnlock() {
 }
 
 // HideWindow hides the window, returning focus to the previous program.
-func (a *App) HideWindow() { runtime.WindowHide(a.ctx) }
+func (a *App) HideWindow() {
+	a.mu.Lock()
+	previous := a.previous
+	a.mu.Unlock()
+	platform.HandBack(platform.FindWindow(windowClass), previous)
+	runtime.WindowHide(a.ctx)
+}
 
 // ---- vault state ----
 

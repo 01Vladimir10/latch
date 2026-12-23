@@ -24,7 +24,9 @@ $name = if ($TestHooks) { 'Latch-test.exe' } else { 'Latch.exe' }
 $options = @('build', '-trimpath', '-nocolour', '-webview2', 'browser', '-o', $name)
 if ($TestHooks) { $options += '-tags', 'latchtest' }
 $exe = Join-Path $PWD "build\bin\$name"
-if (Test-Path $exe) { Remove-Item $exe }
+if (Test-Path $exe) {
+    try { Remove-Item $exe } catch { throw "$exe is running. Quit it from the tray icon, then build again." }
+}
 & $wails @options | Out-Host
 if ($LASTEXITCODE -or -not (Test-Path $exe)) { throw 'Build failed' }
 

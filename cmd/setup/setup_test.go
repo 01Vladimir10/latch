@@ -12,11 +12,18 @@ import (
 	"time"
 
 	"golang.org/x/sys/windows/registry"
+
+	"latch/internal/platform"
 )
 
 // The test binary doubles as an installed app that keeps running.
 func TestMain(m *testing.M) {
 	if strings.EqualFold(filepath.Base(os.Args[0]), "Latch.exe") {
+		if os.Getenv("LATCH_TEST_SHELL") != "" {
+			if _, err := platform.StartShell("LatchSetupTest", platform.Events{}); err != nil {
+				os.Exit(9)
+			}
+		}
 		time.Sleep(time.Minute)
 		return
 	}
@@ -142,6 +149,40 @@ func TestInstallUpdateUninstall(t *testing.T) {
 	}
 	if err := uninstall(p); err != nil {
 		t.Errorf("uninstalling twice: %v", err)
+	}
+}
+
+func TestInstallClosesCopiesFromElsewhere(t *testing.T) {
+	p := newPlace(t)
+	self, err := os.ReadFile(os.Args[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	portable := filepath.Join(t.TempDir(), "Latch.exe")
+	if err := os.WriteFile(portable, self, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(portable)
+	cmd.Env = append(os.Environ(), "LATCH_TEST_SHELL=1")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer cmd.Process.Kill()
+	exited := make(chan error, 1)
+	go func() { exited <- cmd.Wait() }()
+	for i := 0; nextWindow(p.shellClass, 0) == 0; i++ {
+		if i > 100 {
+			t.Fatal("the running copy has no window")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if err := install(p, []byte("app"), []byte("uninstaller"), "1.0.0"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-exited:
+	case <-time.After(5 * time.Second):
+		t.Error("the other copy still runs")
 	}
 }
 

@@ -43,6 +43,7 @@ Needs [Go](https://go.dev/dl), [Node.js](https://nodejs.org) and [pnpm](https://
 .\scripts\build.ps1        # writes build\bin\LatchSetup.exe
 .\scripts\test.ps1         # vet, unit tests, types, known vulnerabilities
 .\scripts\test.ps1 -E2E    # also drives the real app
+.\scripts\test.ps1 -Desktop    # shortcut and tray menu, with real key presses and clicks
 ```
 
 | Path | Contents |

@@ -55,6 +55,9 @@ func runInstall(p place, quiet bool) error {
 	if !quiet {
 		heading, action := "Install Latch?", "Install"
 		text := "It will be added to your Start menu and opened."
+		if nextWindow(p.shellClass, 0) != 0 {
+			text = "The Latch that is open now will be closed first. Your accounts and settings stay as they are."
+		}
 		if _, err := os.Stat(p.app()); err == nil {
 			heading, action = fmt.Sprintf("Update Latch to version %s?", version), "Update"
 			text = "Latch will close and open again. Your accounts and settings stay as they are."
@@ -103,6 +106,7 @@ type place struct {
 	webCache     string // embedded browser's cache
 	vault        string // never touched, only mentioned
 	temp         string
+	shellClass   string // hidden window every running copy has
 }
 
 func (p place) app() string         { return filepath.Join(p.dir, "Latch.exe") }
@@ -128,5 +132,6 @@ func userPlace() (place, error) {
 		webCache:     filepath.Join(dirs[2], "Latch", "WebView"),
 		vault:        filepath.Join(dirs[3], "Latch"),
 		temp:         os.TempDir(),
+		shellClass:   "LatchShell",
 	}, nil
 }
