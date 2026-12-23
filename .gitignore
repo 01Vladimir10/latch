@@ -13,3 +13,4 @@
 /.devdata/
 .claude/settings.local.json
 /build/tools/
+/cmd/setup/payload/

@@ -8,14 +8,9 @@ Two-factor codes on your Windows desktop, in an encrypted vault that never leave
 
 ## Install
 
-Needs [Go](https://go.dev/dl), [Node.js](https://nodejs.org) and [pnpm](https://pnpm.io).
+Open `LatchSetup.exe` and click **Install**. It is a single file, needs no administrator password, and adds Latch to the Start menu. To update, open a newer `LatchSetup.exe`. To remove Latch, use Windows Settings → Apps; your encrypted vault is kept.
 
-```powershell
-.\scripts\build.ps1
-.\scripts\install.ps1
-```
-
-`install.ps1` copies the app to `%LOCALAPPDATA%\Programs\Latch` and adds a Start menu entry. Run both again to update. `install.ps1 -Uninstall` removes the app and leaves the vault.
+Setup is not signed with a code-signing certificate, so Windows may warn about it if it was downloaded.
 
 ## Before you rely on it
 
@@ -42,7 +37,10 @@ See [docs/SECURITY.md](docs/SECURITY.md) for the design, the file format and wha
 
 ## Development
 
+Needs [Go](https://go.dev/dl), [Node.js](https://nodejs.org) and [pnpm](https://pnpm.io).
+
 ```powershell
+.\scripts\build.ps1        # writes build\bin\LatchSetup.exe
 .\scripts\test.ps1         # vet, unit tests, types, known vulnerabilities
 .\scripts\test.ps1 -E2E    # also drives the real app
 ```
@@ -55,4 +53,5 @@ See [docs/SECURITY.md](docs/SECURITY.md) for the design, the file format and wha
 | `internal/platform` | Clipboard, tray, shortcut, screen capture, process hardening |
 | `app.go` | Everything the UI is allowed to call |
 | `frontend` | React UI |
+| `cmd/setup` | The installer and uninstaller |
 | `e2e` | End-to-end test |

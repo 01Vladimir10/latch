@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Builds build\bin\Latch.exe.
+  Builds build\bin\LatchSetup.exe, a single file that installs Latch.
 .DESCRIPTION
   Needs Go and pnpm. The Wails command line tool is installed into build\tools
   on first use, at the same version as the library in go.mod.
@@ -27,5 +27,22 @@ $exe = Join-Path $PWD "build\bin\$name"
 if (Test-Path $exe) { Remove-Item $exe }
 & $wails @options | Out-Host
 if ($LASTEXITCODE -or -not (Test-Path $exe)) { throw 'Build failed' }
-Write-Host "`n$exe"
-Write-Host "SHA-256 $((Get-FileHash $exe).Hash)"
+
+# Setup carries the app and its own uninstaller inside.
+$version = (Get-Content wails.json -Raw | ConvertFrom-Json).info.productVersion
+$payload = Join-Path $PWD 'cmd\setup\payload'
+$setup = Join-Path $PWD "build\bin\$($name -replace '^Latch', 'LatchSetup')"
+if (Test-Path $setup) { Remove-Item $setup }
+New-Item -ItemType Directory -Force $payload | Out-Null
+$tags = if ($TestHooks) { 'latchtest' } else { '' }
+$flags = '-trimpath', '-ldflags', "-s -w -H windowsgui -X main.version=$version"
+go run ./cmd/setup/resources build/windows/icon.ico $version cmd/setup/rsrc_windows_amd64.syso
+if ($LASTEXITCODE) { throw 'Could not write the setup icon and version' }
+go build @flags -tags $tags -o "$payload\Uninstall.exe" ./cmd/setup
+if ($LASTEXITCODE) { throw 'Could not build the uninstaller' }
+Copy-Item $exe "$payload\Latch.exe" -Force
+go build @flags -tags "payload,$tags" -o $setup ./cmd/setup
+if ($LASTEXITCODE) { throw 'Could not build setup' }
+
+Write-Host "`n$setup"
+Write-Host "SHA-256 $((Get-FileHash $setup).Hash)"
