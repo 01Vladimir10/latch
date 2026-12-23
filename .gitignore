@@ -1,0 +1,14 @@
+# build output
+/build/bin/
+/frontend/node_modules/
+/frontend/dist/*
+!/frontend/dist/.gitkeep
+/frontend/package.json.md5
+/frontend/tsconfig.tsbuildinfo
+*.syso
+
+# never commit vaults or backups
+*.latch
+*.latch.*
+/.devdata/
+.claude/settings.local.json
