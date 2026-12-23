@@ -157,17 +157,23 @@ func unwrapKey(header []byte, password string) ([]byte, error) {
 	return key, nil
 }
 
+// pad extends JSON to a multiple of padBlock and wipes the original. JSON
+// permits trailing whitespace, which makes it free padding.
+func pad(plain []byte) []byte {
+	padded := make([]byte, (len(plain)/padBlock+1)*padBlock)
+	n := copy(padded, plain)
+	copy(padded[n:], bytes.Repeat([]byte{' '}, len(padded)-n))
+	wipe(plain)
+	return padded
+}
+
 // seal encrypts data under an existing header and key.
 func seal(header, key []byte, data *Data) ([]byte, error) {
 	plain, err := json.Marshal(data)
 	if err != nil {
 		return nil, err
 	}
-	// JSON permits trailing whitespace, which makes it free padding.
-	padded := make([]byte, (len(plain)/padBlock+1)*padBlock)
-	n := copy(padded, plain)
-	copy(padded[n:], bytes.Repeat([]byte{' '}, len(padded)-n))
-	wipe(plain)
+	padded := pad(plain)
 	defer wipe(padded)
 
 	out := bytes.Clone(header)

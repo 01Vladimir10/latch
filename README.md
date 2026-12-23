@@ -50,6 +50,8 @@ Needs [Go](https://go.dev/dl), [Node.js](https://nodejs.org) and [pnpm](https://
 | --- | --- |
 | `internal/otp` | HOTP/TOTP, `otpauth://` links, Google Authenticator exports |
 | `internal/vault` | Encryption, file format, storage |
+| `internal/syncer` | Exchanging encrypted files between devices (not used by the app yet) |
+| `internal/words` | The 24-word recovery code |
 | `internal/qr` | Reading and writing QR codes |
 | `internal/platform` | Clipboard, tray, shortcut, screen capture, process hardening |
 | `app.go` | Everything the UI is allowed to call |

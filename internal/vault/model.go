@@ -3,6 +3,7 @@ package vault
 import (
 	"bytes"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -39,6 +40,8 @@ type Entry struct {
 	Favorite  bool          `json:"favorite,omitempty"`
 	CreatedAt int64         `json:"createdAt"`
 	DeletedAt int64         `json:"deletedAt,omitempty"`
+
+	Stamps map[string]Stamp `json:"stamps,omitempty"` // last change per field, while synced
 }
 
 // Credential returns the entry's OTP parameters. The secret is shared, not
@@ -83,19 +86,28 @@ func (s *Settings) normalize() {
 
 // Data is the decrypted vault content.
 type Data struct {
-	Entries      []Entry  `json:"entries"`
-	Settings     Settings `json:"settings"`
-	LastBackupAt int64    `json:"lastBackupAt,omitempty"`
+	Entries      []Entry    `json:"entries"`
+	Settings     Settings   `json:"settings"`
+	LastBackupAt int64      `json:"lastBackupAt,omitempty"`
+	Sync         *SyncState `json:"sync,omitempty"` // nil while sync is off
 }
 
 func (d *Data) clone() *Data {
 	c := *d
 	c.Entries = slices.Clone(d.Entries)
 	for i := range c.Entries {
-		c.Entries[i].Secret = bytes.Clone(c.Entries[i].Secret)
-		c.Entries[i].Tags = slices.Clone(c.Entries[i].Tags)
+		c.Entries[i] = c.Entries[i].clone()
 	}
+	c.Sync = d.Sync.clone()
 	return &c
+}
+
+func (e *Entry) clone() Entry {
+	c := *e
+	c.Secret = bytes.Clone(e.Secret)
+	c.Tags = slices.Clone(e.Tags)
+	c.Stamps = maps.Clone(e.Stamps)
+	return c
 }
 
 func (d *Data) wipe() {
@@ -104,6 +116,10 @@ func (d *Data) wipe() {
 	}
 	clear(d.Entries)
 	d.Entries = nil
+	if d.Sync != nil {
+		wipe(d.Sync.Key)
+		d.Sync = nil
+	}
 }
 
 func (d *Data) find(id string) *Entry {

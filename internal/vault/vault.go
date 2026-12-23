@@ -3,7 +3,6 @@ package vault
 import (
 	"bytes"
 	"crypto/subtle"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -276,6 +275,12 @@ func (v *Vault) update(fn func(*Data) error) error {
 		next.wipe()
 		return err
 	}
+	stampChanges(v.data, next, v.now())
+	return v.commit(next)
+}
+
+// commit saves next and makes it current. Callers hold v.mu.
+func (v *Vault) commit(next *Data) error {
 	if err := v.write(v.header, v.key, next); err != nil {
 		next.wipe()
 		return err
@@ -307,10 +312,8 @@ func (v *Vault) purgeTrash() {
 	}
 	next := v.data.clone()
 	next.Entries = slices.DeleteFunc(next.Entries, expired)
-	if v.write(v.header, v.key, next) == nil { // best effort; retried next unlock
-		v.data.wipe()
-		v.data = next
-	}
+	stampChanges(v.data, next, v.now())
+	_ = v.commit(next) // best effort; retried next unlock
 }
 
 // NewEntry is a credential to be added together with its display details.
@@ -335,7 +338,7 @@ func (v *Vault) Add(items ...NewEntry) ([]string, error) {
 			if err := det.clean(); err != nil {
 				return err
 			}
-			id := hex.EncodeToString(randomBytes(16))
+			id := newID()
 			d.Entries = append(d.Entries, Entry{
 				ID: id, Type: c.Type, Issuer: det.Issuer, Account: det.Account,
 				Secret: bytes.Clone(c.Secret), Algorithm: c.Algorithm, Digits: c.Digits,
@@ -441,7 +444,11 @@ func (v *Vault) Export(password string) ([]byte, error) {
 	}
 	header, key := newHeader(password, v.kdf)
 	defer wipe(key)
-	return seal(header, key, v.data)
+	// A backup holds accounts, not access to sync: old backups tend to linger.
+	data := v.data.clone()
+	defer data.wipe()
+	data.forgetSync()
+	return seal(header, key, data)
 }
 
 // WriteBackup exports the vault to path and records when that happened.
@@ -529,9 +536,11 @@ func (v *Vault) ImportBackup(path, password string) (ImportResult, error) {
 			}
 			in.Secret = bytes.Clone(in.Secret)
 			in.Tags = slices.Clone(in.Tags)
-			if in.ID == "" || d.find(in.ID) != nil {
-				in.ID = hex.EncodeToString(randomBytes(16))
+			// While synced, the old ID may have been deleted for good.
+			if in.ID == "" || d.Sync != nil || d.find(in.ID) != nil {
+				in.ID = newID()
 			}
+			in.Stamps = nil
 			d.Entries = append(d.Entries, in)
 			res.Added++
 		}

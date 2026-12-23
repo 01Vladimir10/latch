@@ -55,6 +55,32 @@ The content is JSON padded to a multiple of 4 KiB, which hides the number of acc
 
 `preferences.json` next to it is not encrypted. It holds the theme, shortcut and window behaviour. Anything that affects security is stored in the vault, so other programs cannot quietly change it.
 
+## Sync
+
+*In development: the engine exists and is tested, but nothing in the app uses it yet.*
+
+Devices exchange files through storage that is not trusted, such as a cloud drive. There is no server that could decide who is right or limit password guesses, which shapes the design:
+
+- **A random key, not the password.** Whoever holds a file could try passwords forever, so sync uses its own random 256-bit key. It is stored inside the encrypted vault, shown only after entering the master password, and written down as 24 words ([BIP-39](https://github.com/bitcoin/bips/blob/master/bip-0039.mediawiki) encoding, including its checksum). **Anyone with the 24 words and access to the storage can read all accounts.**
+- **One file per device.** A device only writes its own file, containing its complete state, and merges those of the others. Devices therefore cannot overwrite each other's changes.
+- **Merging.** Every field (name, icon, tags, notes, favorite, trash) carries the time of its last change, from a hybrid logical clock that tolerates wrong system clocks; the latest change wins. HOTP counters only increase. Two devices that show HOTP codes for the same account while offline may show the same one.
+- **Deleting.** Permanent deletion leaves a tombstone, so old files cannot bring an account back. If another device restored the account in the meantime, it is kept.
+- **Not synced:** settings, which belong to a device. Backups do not contain the sync key.
+
+What the storage provider can see is the number of devices, a random ID for each, when they save, and the file size in 4 KiB steps. It can withhold updates or serve old files, which delays changes but cannot undo them on a device that already has them. It cannot read, alter or swap files unnoticed.
+
+A lost device keeps the sync key and its copy of the accounts, protected by its own lock. Removing it means starting sync again with a new key.
+
+| Offset | Size | Field |
+| --- | --- | --- |
+| 0 | 8 | `LATCHSYN` |
+| 8 | 2 | Format version (1) |
+| 10 | 16 | Device ID |
+| 26 | 24 | Nonce |
+| 50 | n | JSON padded to a multiple of 4 KiB, XChaCha20-Poly1305 (authenticates bytes 0–25) |
+
+The file key and the file name prefix are derived from the sync key with HKDF-SHA256, using separate labels. A file is only accepted under the name that matches its device ID.
+
 ## Application
 
 - **Setup keys stay in the Go process.** Scanned codes are decoded there, and the UI only receives names. Copying a code does not pass through the UI either. Showing a key again requires the master password.
