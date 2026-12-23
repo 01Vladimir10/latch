@@ -12,3 +12,4 @@
 *.latch.*
 /.devdata/
 .claude/settings.local.json
+/build/tools/
